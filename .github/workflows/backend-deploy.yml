@@ -1,48 +1,17 @@
-# Test the Noway backend on every backend change and deploy main to US2
-# (noway.video) over SSH.
-#
-# The live service on US2:
-#   /etc/systemd/system/noway-backend.service
-#   WorkingDirectory=/opt/noway/backend  venv /opt/noway/venv
-#   uvicorn 127.0.0.1:8010  EnvironmentFile=/etc/noway/backend.env
-#   state /var/lib/noway    nginx noway-web serves /opt/noway/www
-#
-# Required repository secrets:
-#   DEPLOY_HOST      server hostname or IP (206.189.161.195 for US2)
-#   DEPLOY_USER      deploy account (root today; needs rsync and
-#                    `systemctl restart noway-backend`)
-#   DEPLOY_SSH_KEY   private key for that account
-#
-# Optional repository variables (with defaults):
-#   DEPLOY_ROOT      /opt/noway           backend/ and www/ live below it
-#   DEPLOY_VENV      /opt/noway/venv      interpreter that runs the unit
-#   DEPLOY_STATE_DIR /var/lib/noway       SQLite state, never overwritten
-#   DEPLOY_PORT      22                  SSH port
-#   DEPLOY_SERVICE   noway-backend       systemd unit to restart
-#   NOWAY_HTTP_PORT  8010                port for the post-deploy health check
-#
-# Runtime secrets (worker/admin tokens, CORS origins, ...) are NOT shipped by
-# this workflow: keep them in /etc/noway/backend.env on the server. A WAL-safe
-# SQLite backup is taken before every restart.
-#
-# The read-only SQLAdmin console at /admin is part of the backend app, so it is
-# published by this same deploy. The post-deploy check requires
-# NOWAY_ADMIN_TOKEN to be present in /etc/noway/backend.env; without it the
-# admin routes are not mounted and /admin answers 404.
+# Backend checks are independent of static production releases.
+# Production backend releases require their own separately scoped credential.
 
-name: backend-deploy
+name: backend-ci
 
 on:
   push:
     branches: [main]
     paths:
       - "backend/**"
-      - "www/**"
       - ".github/workflows/backend-deploy.yml"
   pull_request:
     paths:
       - "backend/**"
-      - "www/**"
       - ".github/workflows/backend-deploy.yml"
   workflow_dispatch:
 
@@ -50,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: backend-deploy
+  group: backend-ci-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -75,95 +44,3 @@ jobs:
           python -m pip install -r backend/requirements.txt pytest httpx
       - name: Run backend tests
         run: python -m pytest backend/tests -q
-
-  deploy:
-    needs: test
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: production
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Load deploy key
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
-
-      - name: Trust the server host key
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-
-      - name: Sync code and restart the service
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_ROOT: ${{ vars.DEPLOY_ROOT || '/opt/noway' }}
-          DEPLOY_VENV: ${{ vars.DEPLOY_VENV || '/opt/noway/venv' }}
-          DEPLOY_STATE_DIR: ${{ vars.DEPLOY_STATE_DIR || '/var/lib/noway' }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-          DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE || 'noway-backend' }}
-          NOWAY_HTTP_PORT: ${{ vars.NOWAY_HTTP_PORT || '8010' }}
-        run: |
-          set -euo pipefail
-          SSH=(ssh -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST")
-          "${SSH[@]}" "mkdir -p '$DEPLOY_ROOT/backend' '$DEPLOY_ROOT/www'"
-          # --delete keeps the code tree identical to the checkout, but state,
-          # uploads and media symlinks stay on the server (excluded below).
-          rsync -az --delete -e "ssh -p $DEPLOY_PORT" \
-            --exclude '.venv/' --exclude '__pycache__/' --exclude '.pytest_cache/' \
-            --exclude 'state/' --exclude 'media/' --exclude 'uploads/' \
-            backend/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_ROOT/backend/"
-          rsync -az --delete -e "ssh -p $DEPLOY_PORT" \
-            www/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_ROOT/www/"
-          "${SSH[@]}" bash -s -- "$DEPLOY_ROOT" "$DEPLOY_VENV" "$DEPLOY_STATE_DIR" \
-            "$DEPLOY_SERVICE" "$NOWAY_HTTP_PORT" <<'REMOTE'
-          set -euo pipefail
-          root="$1"; venv="$2"; state="$3"; service="$4"; port="$5"
-          test -x "$venv/bin/python" || { echo "missing interpreter: $venv/bin/python" >&2; exit 1; }
-          cd "$root/backend"
-          "$venv/bin/python" -m pip install -q --upgrade pip
-          "$venv/bin/python" -m pip install -q -r requirements.txt
-          if [ -f "$state/noway.sqlite3" ]; then
-            # WAL-safe backup through the SQLite backup API, then keep 10 copies.
-            mkdir -p "$state/backups"
-            STATE_DIR="$state" "$venv/bin/python" - <<'PY'
-          import sqlite3, time
-          import os
-          state = os.environ["STATE_DIR"]
-          stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-          src = sqlite3.connect(f"{state}/noway.sqlite3")
-          dst = sqlite3.connect(f"{state}/backups/noway-{stamp}.sqlite3")
-          with dst:
-              src.backup(dst)
-          dst.close(); src.close()
-          PY
-            ls -1t "$state/backups" | tail -n +11 | xargs -r -I{} rm -f "$state/backups/{}"
-          fi
-          systemctl restart "$service"
-          healthy=""
-          for _ in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:$port/health" >/dev/null; then
-              echo "health check passed"
-              healthy=1
-              break
-            fi
-            sleep 2
-          done
-          if [ -z "$healthy" ]; then
-            echo "health check failed; last service logs:" >&2
-            journalctl -u "$service" -n 50 --no-pager >&2 || true
-            exit 1
-          fi
-          # The admin console is mounted only when NOWAY_ADMIN_TOKEN is set.
-          admin_status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/admin/login" || true)
-          if [ "$admin_status" != "200" ]; then
-            echo "admin console not reachable (HTTP $admin_status): set NOWAY_ADMIN_TOKEN in /etc/noway/backend.env and redeploy" >&2
-            exit 1
-          fi
-          echo "admin console reachable at /admin"
-          REMOTE

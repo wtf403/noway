@@ -16,18 +16,36 @@ const concepts = [
   ['Eiffel Tower','M49 9 44 34 36 57 19 88H36Q49 59 63 88H81L64 57 56 34 52 9Z M37 55H64 M30 69H71 M42 35H58 M44 46 59 56 M56 46 41 56'],
   ['Ice cream','M30 52H71L51 92Z M28 51Q15 38 32 30Q24 16 46 18Q39 7 54 7Q69 11 63 24Q84 26 72 40Q86 51 66 54Z M38 64 58 76 M43 77 63 64']
 ];
-const actions = ['fly around the phone','extend the handle','open or close','focus the lens','spin to north','unfold the map','spin the globe','separate the ticket stub','fold the arms','lift the flap','turn the card over','adjust the lenses','open the entrance','turn the tower','bounce the scoop'];
-const toggles = new Set([1,2,5,7,8,9,10,12]);
+const enamel = [['#ffd5aa','#f85e43','#9b243f'],['#b4fff2','#2ec7b3','#187f93'],['#f4b0f1','#ab43af','#532977'],['#cde6ff','#8572eb','#364083'],['#acfff2','#327be8','#183585'],['#fff8ca','#f0c654','#a36f26'],['#9df6b0','#3478eb','#195080'],['#ffe2ec','#ec75a5','#a13e7c'],['#ffe295','#f2c537','#85632d'],['#ffd58c','#f68557','#a74639'],['#d3f8fd','#75c2ed','#375e96'],['#c5fbfa','#3888cd','#173a75'],['#d6fbb9','#32b994','#207271'],['#fff1b5','#e2a743','#8f5a2f'],['#ffe5ee','#f98cba','#a96569']];
+const actions = ['bank near the phone','open or close the suitcase','open or close','focus and release the shutter','spin to north','unfold the map','spin the globe on its stand','separate the ticket stub','fold the arms','lift the flap','turn the card over','extend or retract the focus barrels','open the entrance','switch the tower lights','bounce the scoop'];
+// Keep historical object IDs stable even though three overlapping concepts are gone.
+const kept = [0,1,2,3,4,5,6,7,10,11,13,14];
+const slots = {
+ 0:[31,17,18],1:[75,17,81],2:[26,29,21],3:[79,29,80],4:[29,53,18],5:[75,41,84],
+ 6:[25,41,17],7:[78,53,82],10:[26,66,20],11:[76,66,84],13:[78,80,81],14:[29,80,22]
+};
+const toggles = new Set([1,2,5,7,10,11,13]);
+const compact=matchMedia('(max-width:650px)');
 const stage = document.querySelector('.stage');
 const objects = [];
-concepts.forEach(([name, path], index) => {
+function place(b,x,y,manual=true){
+  const rect=stage.getBoundingClientRect(),margin=b.offsetWidth/2+3;
+  const padX=margin/(rect.width||1)*100,padY=margin/(rect.height||1)*100;
+  const bound=(v,p)=>Math.max(Math.min(p,50),Math.min(Math.max(100-p,50),v));
+  b.style.left=`${bound(x,padX)}%`;b.style.top=`${bound(y,padY)}%`;
+  if(manual)b.dataset.placed='true';
+}
+kept.forEach((index,slot) => {
+  const [name,path]=concepts[index];
   const button = document.createElement('button');
   button.className = 'object';
   button.type = 'button';
   button.dataset.index = index;
+  if ([0,1,2,6,13].includes(index)) button.classList.add("object-feature");
   button.setAttribute('aria-label', name + ': ' + actions[index] + '. Use arrow keys to move.');
   if (toggles.has(index)) button.setAttribute('aria-pressed', 'false');
-  button.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="metal${index}" x2=".8" y2="1"><stop stop-color="#f4f0e3"/><stop offset=".4" stop-color="#a5b3b8"/><stop offset="1" stop-color="#384b55"/></linearGradient></defs><path d="${path}" fill="url(#metal${index})" stroke="#dce5e5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg><span>${index + 1}. ${name}</span>`;
+  const [light, color, shade] = enamel[index];
+  button.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="metal${index}" x1="11%" y1="5%" x2="82%" y2="100%"><stop stop-color="${light}"/><stop offset=".40" stop-color="${color}"/><stop offset="1" stop-color="${shade}"/></linearGradient></defs><path d="${path}" fill="url(#metal${index})" stroke="${light}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg><span>${slot + 1}. ${name}</span>`;
   button.querySelector('svg').style.animationDelay = `${-index * .47}s`;
   stage.append(button);
   objects.push(button);
@@ -36,7 +54,7 @@ concepts.forEach(([name, path], index) => {
   checkbox.type = 'checkbox';
   checkbox.checked = true;
   checkbox.addEventListener('change', () => { button.hidden = !checkbox.checked; stage.dispatchEvent(new Event('objects-layout')); });
-  label.append(checkbox, `${index + 1}. ${name}`);
+  label.append(checkbox, `${slot + 1}. ${name}`);
   document.querySelector('.choices').append(label);
   let drag = null, moved = false;
   button.addEventListener('pointerdown', event => {
@@ -51,8 +69,7 @@ concepts.forEach(([name, path], index) => {
     if (!moved && Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY) < 6) return;
     moved = true;
     const rect = stage.getBoundingClientRect();
-    button.style.left = `${Math.max(4, Math.min(96, (event.clientX - rect.left - drag.x) / rect.width * 100))}%`;
-    button.style.top = `${Math.max(5, Math.min(92, (event.clientY - rect.top - drag.y) / rect.height * 100))}%`;
+    place(button,(event.clientX-rect.left-drag.x)/rect.width*100,(event.clientY-rect.top-drag.y)/rect.height*100);
     stage.dispatchEvent(new Event('objects-layout'));
   });
   button.addEventListener('pointerup', () => { drag = null; });
@@ -69,23 +86,24 @@ concepts.forEach(([name, path], index) => {
     if (!moves[event.key]) return;
     event.preventDefault();
     const [horizontal, vertical] = moves[event.key];
-    button.style.left = `${Math.max(4, Math.min(96, parseFloat(button.style.left) + horizontal))}%`;
-    button.style.top = `${Math.max(5, Math.min(92, parseFloat(button.style.top) + vertical))}%`;
+    place(button,parseFloat(button.style.left)+horizontal,parseFloat(button.style.top)+vertical);
     stage.dispatchEvent(new Event('objects-layout'));
   });
 });
-function resetPositions() {
-  objects.forEach((button, index) => {
-    const side = index % 2;
-    button.style.left = `${side ? 77 + index % 3 * 4 : 17 + index % 3 * 4}%`;
-    button.style.top = `${12 + Math.floor(index / 2) * 10.5}%`;
+function positionObjects(reset=false){
+  objects.forEach(button=>{
+    if (reset) delete button.dataset.placed;
+    if (button.dataset.placed) return;
+    const [desktop,y,mobile]=slots[button.dataset.index];
+    place(button,compact.matches?mobile:desktop,compact.matches?y-1:y,false);
   });
   stage.dispatchEvent(new Event('objects-layout'));
 }
-document.querySelector('#reset').addEventListener('click', resetPositions);
+document.querySelector('#reset').addEventListener('click',()=>positionObjects(true));
+compact.addEventListener('change',()=>positionObjects());
 document.querySelector('#copy').addEventListener('click', async () => {
-  const selected = concepts.filter((item, index) => !objects[index].hidden).map(item => item[0]).join(', ');
+  const selected = objects.filter(b => !b.hidden).map(b=>concepts[b.dataset.index][0]).join(', ');
   try { await navigator.clipboard.writeText(selected); document.querySelector('#status').textContent = 'Selection copied.'; }
   catch { document.querySelector('#status').textContent = selected; }
 });
-resetPositions();
+positionObjects();

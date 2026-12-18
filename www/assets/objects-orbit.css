@@ -4,8 +4,9 @@
 .stage .object:focus-visible{outline-offset:2px}
 .stage .object span{color:#fff;pointer-events:none;padding:2px 5px;background:#11191bea;border-radius:4px}
 .stage[data-renderer="webgl"] .object svg,.stage[data-renderer="webgl"] .passport-leaf{visibility:hidden}
+aside,.choices label{color:#edf1ef}
 .stage .phone{pointer-events:none}
-.stage .passport-leaf{position:absolute;inset:14% 24%;border:1px solid #dac59e;border-radius:2px;display:none;transform-origin:0 50%;background:#b3a58c;box-shadow:inset -5px 0 #ddd2aa}
+.stage .passport-leaf{position:absolute;inset:14% 24%;border:1px solid #dac59e;border-radius:2px;display:none;transform-origin:0 50%;background:#b3a58c;box-shadow:inset -1px 0 #ddd2aa}
 .stage:not([data-renderer="webgl"]) .object[data-index="2"][aria-pressed="true"] .passport-leaf{display:block;transform:perspective(200px) rotateY(-155deg)}
 .stage:not([data-renderer="webgl"]) .object[aria-pressed="true"] svg{animation:none;transform:perspective(140px) rotateY(27deg) rotateZ(-9deg)}
 .stage .object .miniature{position:absolute;inset:0;display:block;pointer-events:none}
@@ -15,4 +16,22 @@
  aside{overscroll-behavior:contain;scrollbar-width:thin}
  aside #status{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;display:block}
  .stage .hint{bottom:8px}
+}
+
+/* In browsers without 3D, these are actual model stills in both toggle poses.
+   The existing vector silhouettes remain a last resort if that asset cannot load. */
+.stage.has-pocket-stills .miniature{
+ background:url(objects-pocket-stills.webp) var(--pocket-x) var(--pocket-y) / 400% 600% no-repeat;
+}
+.stage.has-pocket-stills .object[aria-pressed="true"] .miniature{background-position:var(--pocket-x) var(--pocket-open-y)}
+.stage.has-pocket-stills .miniature svg,.stage.has-pocket-stills .passport-leaf{visibility:hidden}
+
+.stage .object-feature{width:82px;height:82px}
+.stage .object[data-index="13"]{width:78px;height:78px}
+@media(max-width:650px){
+ aside{padding:12px 14px 8px}
+ .choices label{padding:3px 4px}
+ aside button{padding:5px 8px;margin:5px 4px 0 0;min-height:30px;font-size:12px}
+ .stage .object-feature{width:53px;height:53px}
+ .stage .object[data-index="13"]{width:51px;height:51px}
 }

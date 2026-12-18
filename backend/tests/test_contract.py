@@ -88,8 +88,7 @@ def test_scenes_catalog(client):
 
 
 def test_scenes_carry_first_frame_description_in_v2(client):
-    if not client.get("/v1/scenes").json()["scenes"]:
-        pytest.skip("catalog needs the generated, gitignored sample media")
+    assert client.get("/v1/scenes").json()["scenes"]
     v2 = client.get("/v1/scenes", headers={"X-Noway-Contract-Version": "2"}).json()
     v1 = client.get("/v1/scenes").json()
     assert all("first_frame_description" not in scene for scene in v1["scenes"])
@@ -103,8 +102,6 @@ def test_scenes_carry_first_frame_description_in_v2(client):
 
 
 def test_feed_starts_with_catalog(client):
-    if not client.get("/v1/feed").json()["scenes"]:
-        pytest.skip("catalog needs the generated, gitignored sample media")
     response = client.get("/v1/feed")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -174,8 +171,7 @@ def test_demo_travelers_are_seeded_once(client):
     # Both formats must be in the catalog: the travelers rotate over splat and
     # depth samples, and a partial catalog would silently seed only some of them.
     formats = {scene["format"] for scene in client.get("/v1/feed").json()["scenes"]}
-    if not {"splat-video-v1", "depth-video-v1"} <= formats:
-        pytest.skip("catalog needs the generated, gitignored sample media")
+    assert {"splat-video-v1", "depth-video-v1"} <= formats
     handles = {scene["owner"] for scene in client.get("/v1/feed").json()["scenes"]}
     assert {"marina.p", "kenji_w", "sofia.r"} <= handles
     first = [scene["id"] for scene in client.get("/v1/feed").json()["scenes"]]
@@ -599,19 +595,17 @@ def test_progress_is_bounded_while_processing(settings, splat_video_path):
         assert any(0 < value < 1 for value in seen), seen
 
 
-def test_splat32_fixture_compatibility(splat_manifest):
+def test_splat32_fixture_compatibility(splat_manifest, splat_video_path):
     assert splat_manifest["format"] == "splat32"
     for frame in splat_manifest["frames"]:
-        path = Path(__file__).resolve().parents[2] / "swift" / "App" / "SplatVideosSample" / "4" / frame["file"]
+        path = splat_video_path.with_name(frame["file"])
         data = path.read_bytes()
         assert len(data) == frame["bytes"]
         assert hashlib.sha256(data).hexdigest() == frame["sha256"]
 
 
-def test_depth_fixture_compatibility(depth_manifest):
-    directory = (
-        Path(__file__).resolve().parents[2] / "swift" / "App" / "DepthTracks" / "1"
-    )
+def test_depth_fixture_compatibility(depth_manifest, depth_video_path):
+    directory = depth_video_path.parent
     for name in (depth_manifest["source"], depth_manifest["depth"]):
         assert (directory / name).is_file()
 

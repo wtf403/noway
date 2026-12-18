@@ -1,0 +1,138 @@
+name: noway-web-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "www/**"
+      - ".github/workflows/noway-web-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noway-web-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare tracked public website files
+        shell: bash
+        run: |
+          set -euo pipefail
+          export STAGE="$RUNNER_TEMP/noway-web"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+          import subprocess
+
+          stage = Path(os.environ["STAGE"])
+          entries = {"index.html", "objects.html", "share.html"}
+          for group in ("assets", "pages"):
+              (stage / group).mkdir(parents=True, mode=0o755)
+          output = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", "www"])
+          for record in output.split(b"\0"):
+              if not record:
+                  continue
+              attributes, raw_path = record.split(b"\t", 1)
+              name = raw_path.decode().removeprefix("www/")
+              is_asset = re.fullmatch(
+                  r"assets/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:css|js|jpg|jpeg|png|svg|webp|avif|mp4|webm|woff2|txt|glb|gltf|bin)", name
+              )
+              if name not in entries and not is_asset:
+                  continue
+              mode, _, index_stage = attributes.split()
+              path = Path("www") / name
+              if mode != b"100644" or index_stage != b"0" or not path.is_file() or path.resolve() != path.absolute():
+                  raise SystemExit(f"Refusing non-regular, executable or symlinked release file: {path}")
+              destination = stage / ("assets" if is_asset else "pages") / name
+              destination.parent.mkdir(exist_ok=True, mode=0o755)
+              shutil.copyfile(path, destination)
+          if not all((stage / "pages" / name).is_file() for name in entries):
+              raise SystemExit("Not all required public entry pages are tracked")
+          if not (stage / "assets" / "assets" / "landing.css").is_file():
+              raise SystemExit("Required landing asset is absent")
+          PY
+
+      - name: Upload only public files over pinned SSH
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.NOWAY_WEB_SSH_HOST }}
+          DEPLOY_KEY: ${{ secrets.NOWAY_WEB_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.NOWAY_WEB_SSH_KNOWN_HOSTS }}
+          DEPLOY_PORT: ${{ vars.NOWAY_WEB_SSH_PORT || '22' }}
+          DEPLOY_USER: ${{ vars.NOWAY_WEB_SSH_USER || 'root' }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$DEPLOY_PORT" =~ ^[1-9][0-9]{0,4}$ && "$DEPLOY_PORT" -le 65535 ]]
+          [[ "$DEPLOY_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
+          : "${DEPLOY_KEY:?Missing dedicated deployment key}"
+          : "${DEPLOY_KNOWN_HOSTS:?Missing pinned SSH host key}"
+
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/noway-ssh.XXXXXX")"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_KEY DEPLOY_KNOWN_HOSTS
+
+          cat > "$ssh_dir/config" <<EOF
+          Host noway-web-deploy
+            HostName $DEPLOY_HOST
+            Port $DEPLOY_PORT
+            User $DEPLOY_USER
+            IdentityFile "$ssh_dir/key"
+            UserKnownHostsFile "$ssh_dir/known_hosts"
+            GlobalKnownHostsFile /dev/null
+            StrictHostKeyChecking yes
+            IdentitiesOnly yes
+            BatchMode yes
+            PasswordAuthentication no
+            KbdInteractiveAuthentication no
+            ConnectTimeout 15
+            ClearAllForwardings yes
+          EOF
+
+          # Assets before HTML prevents new pages referencing assets not yet uploaded.
+          # No --delete, ownership, symlink transport or executable permissions.
+          for group in assets pages; do
+            rsync -rzc --perms --chmod=D755,F644 --delay-updates --itemize-changes \
+              -e "ssh -F $ssh_dir/config" "$RUNNER_TEMP/noway-web/$group/" noway-web-deploy:./
+          done
+
+      - name: Verify exact public website bytes and API health
+        shell: bash
+        run: |
+          set -euo pipefail
+          downloaded="$(mktemp "$RUNNER_TEMP/noway-public.XXXXXX")"
+          trap 'rm -f -- "$downloaded"' EXIT
+          for group in assets pages; do
+            while IFS= read -r -d '' file; do
+              relative="${file#"$RUNNER_TEMP/noway-web/$group/"}"
+              url="https://noway.video/$relative"
+              if [[ "$relative" == index.html ]]; then
+                url="https://noway.video/"
+              fi
+              curl --fail --silent --show-error --retry 3 --retry-all-errors \
+                --max-time 45 --output "$downloaded" "$url?release=$GITHUB_SHA"
+              if ! cmp --silent "$file" "$downloaded"; then
+                echo "Public bytes differ from release: $relative" >&2
+                exit 1
+              fi
+            done < <(find "$RUNNER_TEMP/noway-web/$group" -type f -print0)
+          done
+          curl --fail --silent --show-error --retry 3 --max-time 20 https://noway.video/health >/dev/null
+          echo "Commit $GITHUB_SHA verified from the public website."

@@ -13,9 +13,10 @@
   <link rel="canonical" href="{{BASE_URL}}/">
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="assets/noway-typography.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&display=swap">
-  <link rel="stylesheet" href="assets/landing.css?v=21">
-  <script defer src="assets/landing.js?v=21"></script>
+  <link rel="stylesheet" href="assets/landing.css?v=24">
+  <link id="display-font" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&amp;display=swap">
+  <script defer src="assets/landing.js?v=23"></script>
+  <script type="module" src="assets/landing-charms.js?v=1"></script>
   <title>Noway — Take the place with you.</title>
 </head>
 <body>
@@ -41,7 +42,7 @@
               <img class="plane poster" src="assets/lakeside-poster.jpg" width="540" height="960" alt="" fetchpriority="high">
               <img class="plane far" src="assets/lakeside-far.jpg" width="540" height="960" alt="">
               <img class="plane near" src="assets/lakeside-near.png" width="540" height="960" alt="">
-              <video class="plane water" preload="auto" playsinline muted autoplay disablepictureinpicture tabindex="-1" aria-hidden="true" poster="assets/scene-skyline-reflection.jpg"></video>
+              <video class="plane water" preload="none" playsinline muted disablepictureinpicture tabindex="-1" aria-hidden="true" poster="assets/scene-skyline-reflection.jpg"></video>
             </div>
             <button class="liquid-glass stop-button" type="button" data-label="pauseVideo" aria-label="Pause video">
               <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.6"/><rect x="13.5" y="5" width="4" height="14" rx="1.6"/></svg>
@@ -60,17 +61,19 @@
             <div class="home-bar" aria-hidden="true"></div>
           </div>
         </div>
-        <figcaption class="sr-only" id="scene-help" data-i18n="help">Move across the page or drag sideways to look around. With the scene focused, use the arrow keys to change viewpoint, Home to center, and Space to pause or play the video. You can also tap or click the scene to pause it.</figcaption>
+        <figcaption class="sr-only" id="scene-help" data-i18n="help">Move the pointer or drag anywhere on the page to look around. With the scene focused, use the arrow keys to change viewpoint, Home to center, and Space to pause or play the video. You can also tap or click the scene to pause it.</figcaption>
       </figure>
       <div class="intro-row">
-        <p class="lede" data-i18n="lede">Your next memory starts here. Get Noway for iPhone.</p>
-        <a class="store-placeholder" href="https://apps.apple.com/" target="_blank" rel="noopener"
-          data-label="store" aria-label="Download on the App Store."
-          title="Download on the App Store.">
+        <p class="lede" data-i18n="lede">Your next memory starts here.
+Get Noway for iPhone.</p>
+        <span class="store-placeholder" role="img"
+          data-label="store" aria-label="App Store download coming soon."
+          title="App Store download coming soon.">
           <img src="assets/noway-download-on-app-store.svg" width="149" height="50" alt="">
-        </a>
+        </span>
       </div>
     </div>
+    <div class="hero-charms" hidden role="group" aria-label="Interactive travel collectibles"></div>
   </main>
 </body>
 </html>

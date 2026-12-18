@@ -1,9 +1,13 @@
 (() => {
   'use strict';
 
+  // The local layout and brand fallback paint without waiting for Google Fonts.
+  const font = document.querySelector('#display-font');
+  if (font.sheet) font.media = 'all';
+  else font.addEventListener('load', () => { font.media = 'all'; }, { once: true });
+
   const page = document.querySelector('.page');
   const scene = document.querySelector('#scene');
-  const device = document.querySelector('.device');
   const video = scene.querySelector('video');
   const pauseButton = scene.querySelector('.stop-button');
   const muteButton = scene.querySelector('.mute-button');
@@ -25,20 +29,20 @@
       pointerNote: 'Move to look around', touchNote: 'Drag to look around',
       pauseVideo: 'Pause video', playVideo: 'Play video',
       mute: 'Mute video', unmute: 'Unmute video',
-      store: 'Download on the App Store.',
-      help: 'Move across the page or drag sideways to look around. With the scene focused, use arrow keys to change viewpoint, Home to center, and Space to pause or play the video. You can also tap or click the scene to pause it.',
+      store: 'App Store download coming soon.',
+      help: 'Move the pointer or drag anywhere on the page to look around. With the scene focused, use arrow keys to change viewpoint, Home to center, and Space to pause or play the video. You can also tap or click the scene to pause it.',
     },
     ru: {
       title: 'Noway — Возьми момент с собой.',
       headline: 'Возьми момент', headlineEnd: 'с собой.',
-      lede: 'Твоё следующее воспоминание начинается здесь. Скачай Noway для iPhone.',
+      lede: 'Твоё следующее воспоминание начинается здесь.\nСкачай Noway для iPhone.',
       art: 'Город отражается в озере, сверху видны ветви деревьев',
       scene: 'Интерактивная сцена из путешествия',
       pointerNote: 'Двигай курсор', touchNote: 'Проведи в сторону',
       pauseVideo: 'Остановить видео', playVideo: 'Запустить видео',
       mute: 'Выключить звук', unmute: 'Включить звук',
-      store: 'Загрузить в App Store.',
-      help: 'Двигай указатель по странице или проведи пальцем в сторону, чтобы оглядеться. Когда сцена в фокусе, нажимай стрелки для смены ракурса, Home для возврата в центр и пробел для паузы или запуска видео. Ещё видео можно остановить касанием сцены.',
+      store: 'Скоро в App Store.',
+      help: 'Двигай указатель по странице или проведи пальцем в любом месте страницы, чтобы оглядеться. Когда сцена в фокусе, нажимай стрелки для смены ракурса, Home для возврата в центр и пробел для паузы или запуска видео. Ещё видео можно остановить касанием сцены.',
     },
   };
   const requested = new URLSearchParams(location.search).get('lang')?.toLowerCase();
@@ -79,6 +83,7 @@
   let frame = 0;
   let queued;
   let view = 0;
+  let elevation = 0;
   let driftFrame = 0;
   let touch = null;
   let lastDrag = -1000;
@@ -107,7 +112,7 @@
     document.querySelector('meta[name="theme-color"]').content = item.accent;
     video.poster = item.still;
     video.src = item.src;
-    video.play().catch(() => {});
+    if (visible && !document.hidden && !paused && !reduce.matches) void syncWater();
     layerOn = 1 - layerOn;
     layers.forEach((layer, i) => layer.classList.toggle('is-on', i === layerOn));
     layers[layerOn].style.backgroundImage = `url("${item.backdrop}")`;
@@ -128,12 +133,11 @@
       document.documentElement.style.setProperty('--backdrop-x', (sx * -24).toFixed(2) + 'px');
       document.documentElement.style.setProperty('--backdrop-y', (sy * -12).toFixed(2) + 'px');
       for (const [name, value] of [
-        ['--near-x', sx * 90], ['--near-y', sy * 36],
-        ['--far-x', sx * 18], ['--far-y', sy * 8],
-        ['--water-x', sx * 44], ['--water-y', sy * 18],
+        ['--near-x', sx * 14], ['--near-y', sy * 7],
+        ['--far-x', sx * 3], ['--far-y', sy * 2],
+        ['--water-x', sx * 22], ['--water-y', sy * 10],
       ]) scene.style.setProperty(name, value.toFixed(2) + 'px');
-      device.style.setProperty('--tilt-x', (sx * 9).toFixed(2));
-      device.style.setProperty('--tilt-y', (sy * -6).toFixed(2));
+
     });
   }
 
@@ -141,10 +145,11 @@
   function driftTo() {
     cancelAnimationFrame(driftFrame);
     const step = () => {
-      view *= 0.92;
-      shift(view);
-      if (Math.abs(view) > 0.004) driftFrame = requestAnimationFrame(step);
-      else { view = 0; shift(0, 0); }
+      view *= 0.86;
+      elevation *= 0.86;
+      shift(view, elevation);
+      if (Math.max(Math.abs(view), Math.abs(elevation)) > 0.004) driftFrame = requestAnimationFrame(step);
+      else { view = elevation = 0; shift(0, 0); }
     };
     driftFrame = requestAnimationFrame(step);
   }
@@ -182,7 +187,6 @@
       scene.setAttribute('role', 'group');
       scene.setAttribute('aria-label', strings.scene);
       scene.setAttribute('aria-describedby', 'scene-help');
-      void syncWater();
       showScene(0);
     })
     .catch(() => {}); // A usable poster remains visible if either plate fails.
@@ -196,7 +200,9 @@
   document.addEventListener('visibilitychange', () => void syncWater());
   reduce.addEventListener('change', () => {
     touch = null;
-    shift(view);
+    cancelAnimationFrame(driftFrame);
+    view = elevation = 0;
+    shift(0, 0);
     void syncWater();
   });
   video.addEventListener('error', () => scene.classList.remove('water-ready'));
@@ -204,66 +210,98 @@
     if (!reduce.matches && !paused) scene.classList.add('water-ready');
   });
 
-  // Use the entire viewport as the input surface, including around the device.
-  page.addEventListener('pointermove', (event) => {
-    if (!ready || reduce.matches || event.pointerType !== 'mouse') return;
+  // One field of view for every input: an identical point on the page gives
+  // the same 2D viewpoint whether it was reached by a finger or a mouse.
+  const vv = window.visualViewport;
+  const normalScale = () => !vv || vv.scale <= 1.01;
+  function syncViewport() {
+    const rest = normalScale();
+    document.documentElement.classList.toggle('is-zoomed', !rest);
+    // Old Safari has no dvh; do not resize the composition during pinch-zoom.
+    if (rest && !CSS.supports('height', '100dvh')) {
+      page.style.setProperty('--legacy-viewport', (vv?.height || innerHeight) + 'px');
+    }
+  }
+  syncViewport();
+  vv?.addEventListener('resize', syncViewport, { passive: true });
+  window.addEventListener('resize', syncViewport, { passive: true });
+
+  function pointAt(x, y) {
     cancelAnimationFrame(driftFrame);
-    view = unit((event.clientX / innerWidth - .5) * 2);
-    shift(view, (event.clientY / innerHeight - .5) * 2, true);
+    const box = page.getBoundingClientRect();
+    view = unit((x - box.left) / box.width * 2 - 1);
+    elevation = unit((y - box.top) / box.height * 2 - 1);
+    shift(view, elevation, true);
+  }
+  page.addEventListener('pointermove', event => {
+    if (!ready || reduce.matches || !normalScale() || event.pointerType === 'touch') return;
+    pointAt(event.clientX, event.clientY);
   }, { passive: true });
   page.addEventListener('pointerleave', event => {
-    if (event.pointerType === 'mouse') driftTo();
+    if (event.pointerType !== 'touch') driftTo();
   }, { passive: true });
   window.addEventListener('blur', driftTo);
 
-  // Observe touch without capture, preventDefault or motion permission.
+  // Observe the entire hero, not just its screen. Never capture the original
+  // button target, cancel a tap, or consume a multi-touch browser gesture.
   page.addEventListener('touchstart', event => {
-    touch = ready && !reduce.matches && event.touches.length === 1
-      ? { x: event.touches[0].clientX, y: event.touches[0].clientY, direction: null } : null;
+    if (event.touches.length !== 1 || !normalScale()) {
+      if (touch) { touch = null; driftTo(); }
+      return;
+    }
+    const f = event.touches[0];
+    touch = { id: f.identifier, x: f.clientX, y: f.clientY, dragged: false };
+    if (ready && !reduce.matches) pointAt(f.clientX, f.clientY);
   }, { passive: true });
   page.addEventListener('touchmove', event => {
-    if (!touch || event.touches.length !== 1) return;
-    const finger = event.touches[0];
-    const dx = finger.clientX - touch.x, dy = finger.clientY - touch.y;
-    if (!touch.direction && Math.max(Math.abs(dx), Math.abs(dy)) > 8) {
-      touch.direction = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'across' : 'down';
-    }
-    if (touch.direction === 'across') shift(view + dx / (innerWidth * .28), 0, true);
-  }, { passive: true });
+    if (!touch || event.touches.length !== 1 || !normalScale()) return;
+    const f = event.touches[0];
+    if (f.identifier !== touch.id) return;
+    if (Math.hypot(f.clientX - touch.x, f.clientY - touch.y) > 6) touch.dragged = true;
+    // Also covers iOS releases that don't apply overscroll-behavior to the
+    // root. Wait for movement so a stationary tap still activates its target.
+    if (touch.dragged && event.cancelable) event.preventDefault();
+    if (ready && !reduce.matches) pointAt(f.clientX, f.clientY);
+  }, { passive: false });
   function endTouch() {
-    if (touch?.direction === 'across') {
-      lastDrag = performance.now();
-      shift(view);
-    }
+    if (!touch) return;
+    if (touch.dragged) lastDrag = performance.now();
     touch = null;
+    if (!reduce.matches) driftTo();
   }
   page.addEventListener('touchend', endTouch, { passive: true });
   page.addEventListener('touchcancel', endTouch, { passive: true });
+  scene.addEventListener('focusin', () => showControls(false));
+  scene.addEventListener('focusout', event => {
+    if (!scene.contains(event.relatedTarget)) hideControls();
+  });
   scene.addEventListener('click', () => {
     if (performance.now() - lastDrag <= 450) return;
-    if (scene.classList.contains('controls-visible')) hideControls();
-    else if (paused) showControls();
-    else toggleWater();
+    toggleWater();
   });
   pauseButton.addEventListener('click', (event) => {
     event.stopPropagation();
+    if (event.detail && performance.now() - lastDrag <= 450) return;
     toggleWater();
   });
   muteButton.addEventListener('click', (event) => {
     event.stopPropagation();
+    if (event.detail && performance.now() - lastDrag <= 450) return;
     muted = !muted;
     video.muted = muted;
     muteButton.classList.toggle('is-muted', muted);
     muteButton.setAttribute('aria-label', muted ? strings.unmute : strings.mute);
   });
   scene.addEventListener('keydown', event => {
+    if (event.target !== scene) return;
     if (event.key === ' ') { event.preventDefault(); toggleWater(); return; }
     const next = event.key === 'ArrowLeft' ? unit(view - 1)
       : event.key === 'ArrowRight' ? unit(view + 1)
       : event.key === 'Home' || event.key === 'Escape' ? 0 : null;
     if (next === null) return;
     event.preventDefault();
-    view = next;
+    cancelAnimationFrame(driftFrame);
+    view = next; elevation = 0;
     shift(view);
   });
 })();
