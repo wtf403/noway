@@ -133,11 +133,13 @@ jobs:
                 url="https://noway.video/"
               fi
               curl --fail --silent --show-error --retry 3 --retry-all-errors \
-                --max-time 45 --output "$downloaded" "$url?release=$GITHUB_SHA"
+                --connect-timeout 15 --max-time 150 --retry-max-time 330 \
+                --output "$downloaded" "$url?release=$GITHUB_SHA"
               if ! cmp --silent "$file" "$downloaded"; then
                 echo "Public bytes differ from release: $relative" >&2
                 exit 1
               fi
+              echo "Verified: $relative"
             done < <(find "$RUNNER_TEMP/noway-web/$group" -type f -print0)
           done
           curl --fail --silent --show-error --retry 3 --max-time 20 https://noway.video/health >/dev/null
