@@ -1,0 +1,9 @@
+{
+  "id": "3d15b5d0-6e34-4f2f-b83b-8b682be1f296",
+  "pipeline": "vda-depth-v1",
+  "research_only": false,
+  "status": "queued",
+  "progress": 0.0,
+  "scene": null,
+  "error": null
+}

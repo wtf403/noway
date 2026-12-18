@@ -1,0 +1,20 @@
+{
+  "id": "a631c91c-1d5c-4555-9682-d69c1f7df441",
+  "pipeline": "vda-depth-v1",
+  "research_only": false,
+  "status": "ready",
+  "progress": 1.0,
+  "scene": {
+    "id": "job-a631c91c-1d5c-4555-9682-d69c1f7df441",
+    "city": "Colab GPU E2E",
+    "caption": "Processed memory",
+    "captured_at": "2026-12-15T04:30:02Z",
+    "is_mock": false,
+    "format": "depth-video-v1",
+    "manifest_url": "/results/a631c91c-1d5c-4555-9682-d69c1f7df441/manifest.json",
+    "source_url": "/results/a631c91c-1d5c-4555-9682-d69c1f7df441/source.mp4",
+    "cover_url": null,
+    "owner": "ded6864b-65ba-4c8d-a9eb-e690a289d6cc"
+  },
+  "error": null
+}

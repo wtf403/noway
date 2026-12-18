@@ -1,0 +1,27 @@
+{
+  "status": "gpu-authoring-complete",
+  "gpu": "Tesla T4",
+  "vram_mib": 15360,
+  "driver": "580.82.07",
+  "torch": "not captured in child receipt",
+  "cuda": "not captured in child receipt",
+  "vda_git_revision": "4f5ae23172ba60fd7bc11ef671cca678842c7072",
+  "checkpoint_sha256": "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609",
+  "source_sha256": "84ac0552d694b053d84794c27715c91620498757822d7d9784f805a04d034855",
+  "input": "swift/vidoes/2.mp4 trimmed 2s, 480px, 30fps",
+  "frames": 60,
+  "command": "build-video-depth.py --device cuda --depth-backend vda --vda-mode streaming --vda-encoder vits --input-size 518",
+  "wall_time_seconds": null,
+  "cuda_peak_allocated_bytes": null,
+  "cuda_peak_reserved_bytes": null,
+  "artifacts": {
+    "manifest.json": "55431e9c7d0b7a37809d671d9610f91776375b27d18dbef3ec45756b45104aa8",
+    "depth.mp4": "0533d216d8ff6311e0874a6bf8952b08a3710a91a2ba969dfc061edfff183522",
+    "source.mp4": "84ac0552d694b053d84794c27715c91620498757822d7d9784f805a04d034855"
+  },
+  "media_validator": "PASS: 60 source frames/60 depth frames, duration 2.0s, exact hashes; sceneFormat depth-track-v1",
+  "limitations": [
+    "xFormers unavailable; no benchmark or quality claim",
+    "Drive persistence not tested"
+  ]
+}

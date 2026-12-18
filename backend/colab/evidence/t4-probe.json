@@ -1,0 +1,14 @@
+{
+  "session": "noway-depth-t4",
+  "account": "max508741@gmail.com",
+  "gpu": "Tesla T4",
+  "vram_mib": 15360,
+  "driver": "580.82.07",
+  "torch": "2.14.1+cu130",
+  "cuda": "13.0",
+  "cuda_available": true,
+  "drive_mounted": false,
+  "drive_scope": false,
+  "inference": "not_run",
+  "reason": "The authorized Colab token has only the colaboratory scope; no Drive scope. No checkpoint was present in the runtime."
+}

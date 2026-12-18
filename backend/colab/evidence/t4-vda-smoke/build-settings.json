@@ -1,0 +1,13 @@
+{
+  "sourceSHA256": "84ac0552d694b053d84794c27715c91620498757822d7d9784f805a04d034855",
+  "fps": 30.0,
+  "seconds": null,
+  "longEdge": null,
+  "inputSize": 518,
+  "device": "cuda",
+  "depthBackend": "vda",
+  "depthModel": "video-depth-anything-vits",
+  "depthMode": "streaming",
+  "pipelineVersion": 3,
+  "checkpointSHA256": "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609"
+}

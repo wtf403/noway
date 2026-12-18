@@ -1,0 +1,7 @@
+# Additional direct dependencies for DAV2 comparator. Keep the Colab CUDA
+# torch/torchvision runtime; record pip freeze after the first real GPU smoke.
+# Candidate pins, not a fully resolved or GPU-certified environment lock.
+transformers==4.48.3
+huggingface-hub==0.28.1
+safetensors==0.5.2
+tokenizers==0.21.0

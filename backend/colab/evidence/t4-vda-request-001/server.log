@@ -1,0 +1,14 @@
+INFO:     Started server process [1012]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:62308 (Press CTRL+C to quit)
+INFO:     127.0.0.1:62312 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62313 - "POST /v1/jobs HTTP/1.1" 201 Created
+INFO:     127.0.0.1:62315 - "POST /v1/worker/claim HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62315 - "GET /v1/worker/jobs/d81a2051-0039-4734-be08-770c8ac0c1ce/source HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62776 - "POST /v1/worker/jobs/d81a2051-0039-4734-be08-770c8ac0c1ce/result HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62778 - "GET /v1/jobs/d81a2051-0039-4734-be08-770c8ac0c1ce HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [1012]

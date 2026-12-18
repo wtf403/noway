@@ -1,0 +1,2 @@
+# Local CLI/HTTP adapter; backend runtime dependencies are separate.
+requests>=2.32,<3

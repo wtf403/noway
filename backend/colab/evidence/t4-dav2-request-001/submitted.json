@@ -1,0 +1,9 @@
+{
+  "id": "564c2368-fb21-4ebd-83ce-fa9786214525",
+  "pipeline": "dav2-depth-v1",
+  "research_only": false,
+  "status": "queued",
+  "progress": 0.0,
+  "scene": null,
+  "error": null
+}

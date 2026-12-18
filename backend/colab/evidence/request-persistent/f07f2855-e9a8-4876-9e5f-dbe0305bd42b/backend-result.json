@@ -1,0 +1,20 @@
+{
+  "id": "f07f2855-e9a8-4876-9e5f-dbe0305bd42b",
+  "pipeline": "vda-depth-v1",
+  "research_only": false,
+  "status": "ready",
+  "progress": 1.0,
+  "scene": {
+    "id": "job-f07f2855-e9a8-4876-9e5f-dbe0305bd42b",
+    "city": "T4 controller smoke",
+    "caption": "Processed memory",
+    "captured_at": "2026-12-15T04:31:08Z",
+    "is_mock": false,
+    "format": "depth-video-v1",
+    "manifest_url": "/results/f07f2855-e9a8-4876-9e5f-dbe0305bd42b/manifest.json",
+    "source_url": "/results/f07f2855-e9a8-4876-9e5f-dbe0305bd42b/source.mp4",
+    "cover_url": null,
+    "owner": ""
+  },
+  "error": null
+}

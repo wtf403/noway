@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "job": "d81a2051-0039-4734-be08-770c8ac0c1ce",
+  "zipAndPublishedHashesMatch": [
+    "source.mp4",
+    "result.json",
+    "manifest.json",
+    "depth.mp4",
+    "build-settings.json"
+  ],
+  "gpuReported": "Tesla T4",
+  "authoringSeconds": 28.709277198999985,
+  "controllerWallSeconds": 39.815109303999975,
+  "peakAllocatedBytes": 1269104640,
+  "peakReservedBytes": 1488977920,
+  "limitations": [
+    "Single run, no pure inference timing or quality certification; no L4 comparison."
+  ]
+}

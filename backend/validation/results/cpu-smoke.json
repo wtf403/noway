@@ -1,0 +1,154 @@
+{
+  "execution": "CPU smoke only; no GPU inference",
+  "host": "macOS-26.4-arm64-arm-64bit",
+  "elapsedSeconds": 1.804507,
+  "inputs": [
+    {
+      "path": "swift/vidoes/1.mp4",
+      "sha256": "0ad8b73b7f88658c440897b862bbd65b6711ab35307234c9ba60ed7c8593fead",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "width": 720,
+            "height": 1280,
+            "avg_frame_rate": "30/1",
+            "duration": "12.066667"
+          }
+        ],
+        "format": {
+          "duration": "12.066667"
+        }
+      }
+    },
+    {
+      "path": "swift/vidoes/2.mp4",
+      "sha256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "width": 720,
+            "height": 1280,
+            "avg_frame_rate": "30/1",
+            "duration": "5.533333"
+          }
+        ],
+        "format": {
+          "duration": "5.533333"
+        }
+      }
+    },
+    {
+      "path": "swift/vidoes/3.mp4",
+      "sha256": "74a2666e125617f5112dba091dafbe3ca2636e23a7f0857421fb64eb3cfc372e",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "width": 686,
+            "height": 1220,
+            "avg_frame_rate": "30/1",
+            "duration": "7.666667"
+          }
+        ],
+        "format": {
+          "duration": "7.666667"
+        }
+      }
+    },
+    {
+      "path": "swift/vidoes/4.mp4",
+      "sha256": "c679d983a60b2e1660aabd1a34349cd01fbd0726a197441ef35bc676bdfb3efc",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "width": 720,
+            "height": 1280,
+            "avg_frame_rate": "30/1",
+            "duration": "6.266667"
+          }
+        ],
+        "format": {
+          "duration": "6.293991"
+        }
+      }
+    },
+    {
+      "path": "swift/vidoes/5.mp4",
+      "sha256": "1d0aca19a53dd3f8576b78c0f51a34190e381cc2595c2d21dddf358f9af28175",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "width": 720,
+            "height": 1280,
+            "avg_frame_rate": "30/1",
+            "duration": "9.333333"
+          }
+        ],
+        "format": {
+          "duration": "9.333333"
+        }
+      }
+    }
+  ],
+  "decode": {
+    "command": [
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      "/Users/wtf403/masters/swift/vidoes/1.mp4",
+      "-map",
+      "0:v:0",
+      "-frames:v",
+      "8",
+      "-vf",
+      "scale=160:284",
+      "-pix_fmt",
+      "rgb24",
+      "-f",
+      "rawvideo",
+      "-"
+    ],
+    "frames": 8,
+    "width": 160,
+    "height": 284,
+    "bytes": 1090560,
+    "rgbSHA256": "af33fdaf510acfacdeddb8e4f4f717c9ad6f027b0fbb5a8f9b80f257aab1298d"
+  },
+  "negative": [
+    {
+      "case": "traversal",
+      "rejected": true,
+      "error": "Swift requires plain adjacent filenames"
+    },
+    {
+      "case": "nested",
+      "rejected": true,
+      "error": "Swift requires plain adjacent filenames"
+    },
+    {
+      "case": "invalid-clock",
+      "rejected": true,
+      "error": "fps must be positive"
+    },
+    {
+      "case": "partial-layers",
+      "rejected": true,
+      "error": "Swift requires plain adjacent filenames"
+    },
+    {
+      "case": "metric-claim",
+      "rejected": true,
+      "error": "This format represents authored relative depth"
+    }
+  ]
+}

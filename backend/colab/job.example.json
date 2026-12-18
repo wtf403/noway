@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "job_id": "t4-real-clip-001",
+  "pipeline": "vda-depth-v1",
+  "input_path": "/content/drive/MyDrive/Noway/jobs/input.mp4",
+  "output_dir": "/content/drive/MyDrive/Noway/results",
+  "checkpoint_sha256": "SET_TRUSTED_SHA256",
+  "gpu_profile": "t4",
+  "timeout_seconds": 1800
+}

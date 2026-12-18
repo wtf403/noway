@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "version": 1,
+  "format": "depth-track-v1",
+  "frames": 60,
+  "duration": 2.0,
+  "layered": false,
+  "tracks": {
+    "source": {
+      "file": "source.mp4",
+      "frames": 60,
+      "sha256": "ce36149f5d7c5396a934a2e7ff68f71e5b63adb17b36297a96b712158337b81e",
+      "bytes": 295846
+    },
+    "depth": {
+      "file": "depth.mp4",
+      "frames": 60,
+      "sha256": "44f3c6db2d0caeacabc12eed6d8a712ac5565446e5a439f151cf7de70f6a0afe",
+      "bytes": 2151489
+    }
+  },
+  "limitations": [
+    "Lossless coding requires authoring round-trip evidence; codec tags alone do not prove it.",
+    "No perceptual quality or temporal reconstruction certification."
+  ],
+  "sceneFormat": "depth-video-v1",
+  "manifestSHA256": "0bb48443a9c043b69063681ba3ddc1c22bb2bcc352e7eef626ed42fa17bcab06"
+}

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "status": "planned, no new GPU run performed",
+  "hardware": [
+    "T4 primary",
+    "L4 fallback same recipe"
+  ],
+  "inputs": [
+    "clip 1 cat/hair: 362 frames 720x1280",
+    "clip 2: 166 frames 720x1280",
+    "fast pan/translation with thin edges",
+    "occlusion/disocclusion and two crossing subjects",
+    "low light, reflections, sky, dynamic background",
+    "rotation/VFR normalization and shot cuts"
+  ],
+  "sequence": [
+    {
+      "phase": "smoke",
+      "variants": [
+        "VDA vits streaming 518 FP16",
+        "SAM2 Tiny adapter FP32 CPU-offload",
+        "MI-GAN author ONNX CUDA"
+      ],
+      "length": "first 32 frames; each stage separately"
+    },
+    {
+      "phase": "full shot",
+      "variants": [
+        "clips 1 and 2, pinned settings, sequential stages"
+      ],
+      "repeat": "1 cold + 3 warm; per-stage and end-to-end timings"
+    },
+    {
+      "phase": "stress",
+      "variants": [
+        "720p/1080p portrait and landscape",
+        "5/12/30/60 seconds",
+        "518 baseline; lower input only in separate declared quality variant"
+      ],
+      "scheduling": "concurrency 1 before any concurrency experiment"
+    },
+    {
+      "phase": "recovery",
+      "variants": [
+        "interrupt after raw outputs copied",
+        "corrupt one output",
+        "change checkpoint hash/prompt",
+        "run out of host/disk memory"
+      ],
+      "pass": "reuse only valid durable artifacts; deterministic identity; explicit failure/no final manifest on incomplete outputs"
+    },
+    {
+      "phase": "quality",
+      "variants": [
+        "matched source/novel views at center and +/- half/full app camera bound",
+        "depth-only vs layered observed-only vs layered MI-GAN",
+        "SHARP research comparison if license scope permits"
+      ],
+      "metrics": [
+        "manual dense edge labels J&F/IoU",
+        "flow-compensated temporal depth/mask error with occlusion validity",
+        "known pixel equality",
+        "unresolved/observed/generated area fractions",
+        "novel-view disocclusion review across every shot; no metric claims without GT"
+      ]
+    },
+    {
+      "phase": "fallback",
+      "variants": [
+        "same recipe on L4 after T4 OOM",
+        "FP16/FP32 parity; BF16 only explicit supported variant"
+      ],
+      "pass": "correct output contract and preserved recipe identity; record actual GPU"
+    }
+  ],
+  "record_fields": [
+    "source/model/code hashes",
+    "GPU name and total memory",
+    "driver CUDA torch ORT cuDNN versions",
+    "provider node profile",
+    "host peak RSS/disk usage",
+    "CUDA peak allocated/reserved bytes",
+    "nvidia-smi sampled process memory with sampling interval (not true peak)",
+    "load/extract/infer/fuse/encode/transfer/validate time separately",
+    "frame count and PTS equality <=1 ms",
+    "all numerical arrays finite",
+    "declared relative/inverse depth convention",
+    "depth quantization roundtrip",
+    "quality reviewer and artifact hashes"
+  ],
+  "acceptance": "Media contract, no OOM/fallback, known pixels exact, complete durable receipt mandatory. Quality and latency thresholds require coordinator targets before promotion."
+}

@@ -1,0 +1,12 @@
+{
+  "workerSHA256": "c952a0f0e6e5d6a2f0358821f98a077d069f7016890f2a22aee6ce2ffb83456e",
+  "execution": "isolated local API, synthetic invalid bytes; no GPU",
+  "httpStatus": 422,
+  "response": {
+    "error": "Media validation failed without valid report",
+    "status": 422
+  },
+  "jobStatus": "processing",
+  "publishedInvalidMedia": false,
+  "resultDirectoryExists": false
+}

@@ -1,0 +1,27 @@
+{
+  "status": "gpu-authoring-complete",
+  "gpu": "Tesla T4, 15360 MiB, 580.82.07",
+  "checkpoint_sha256": "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609",
+  "source_sha256": "84ac0552d694b053d84794c27715c91620498757822d7d9784f805a04d034855",
+  "artifacts": {
+    "manifest.json": {
+      "bytes": 711,
+      "sha256": "55431e9c7d0b7a37809d671d9610f91776375b27d18dbef3ec45756b45104aa8"
+    },
+    "build-settings.json": {
+      "bytes": 394,
+      "sha256": "1df6257caefa5062e13e50fc6a674bef79e3047b53d34f8b989bc630a447ef28"
+    },
+    "depth.mp4": {
+      "bytes": 4365093,
+      "sha256": "0533d216d8ff6311e0874a6bf8952b08a3710a91a2ba969dfc061edfff183522"
+    },
+    "source.mp4": {
+      "bytes": 328019,
+      "sha256": "84ac0552d694b053d84794c27715c91620498757822d7d9784f805a04d034855"
+    }
+  },
+  "drive_persistence": false,
+  "elapsed_seconds": null,
+  "note": "No elapsed timing captured in successful retry; actual GPU VDA 60 frames completed; validator pending"
+}

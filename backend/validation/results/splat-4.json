@@ -1,0 +1,115 @@
+{
+  "ok": true,
+  "sceneFormat": "splat-video-v1",
+  "manifestSHA256": "e2c5c24e6cdba1d07e6b6aa58ad61ebb2301273e84d416ac8577d928bce52905",
+  "frames": 20,
+  "sourceSHA256": "35d84537d442ba9dee3ea18ea6cd54c7ec0d31d35c02db7cadaad3a073bd8f2b",
+  "artifacts": [
+    {
+      "file": "frame_000000.splat",
+      "sha256": "49fb63f0a33a9952ccd7c11237f1caa173c19d056942cc1266ba8a91a79fc025",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000001.splat",
+      "sha256": "7da697a812e7c6e3c929f4d49c4b24e5036fbf4cd93933e246723e316efff761",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000002.splat",
+      "sha256": "ef5ee5a0f20d3faf060374a11ce45d4139b1028529a790f59ff44d07e967b626",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000003.splat",
+      "sha256": "a801f2b523b24d3a161a32632c1f46199ce1f00b177266bd7dcfca91041f90de",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000004.splat",
+      "sha256": "475342abc0c05154af37938cae86bf614534baa8e8a4c275eca7c73421cfd290",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000005.splat",
+      "sha256": "6125fe99cfc0798c92a0fa47ef403c68173f95ffead8e94e39e7f55b6f7abc3f",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000006.splat",
+      "sha256": "bc099a0944e6050aca2a84dfbe6c6c5e9db80e76f9c555d8f704a39046ceee56",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000007.splat",
+      "sha256": "7eaf3b7aaec7d876f0e311363d85e8802d23a03b078199f81e2c2a8946d29ee0",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000008.splat",
+      "sha256": "59432d28c52e036d310cf04a1867cb028c20dddcdb3c2f12ed0c938dd61b4f31",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000009.splat",
+      "sha256": "0e77c5e15b8514fb996dd074699366b89dc053fdeae49d9323a5fe65ba16c784",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000010.splat",
+      "sha256": "53474fbe62003c240b8a5928347b260aa897c3058203a5538b68495c32759b12",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000011.splat",
+      "sha256": "cef70029d6cac97b1c4154f43c620ca3bccc4c70600622fc2f7df2185651d4ba",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000012.splat",
+      "sha256": "ffe18e4cfe7d0b077eb0bbfd34bfedc7fd847ff15df6b6236237df27a764abc4",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000013.splat",
+      "sha256": "c8c1f97f827de6fd6bd75006cd18caceb0f4373ff050dae2994f0f7743d5ebab",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000014.splat",
+      "sha256": "5254895fff5c5ab979d790639e795b933414a5ecb7fe516714b8d1b55f88f136",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000015.splat",
+      "sha256": "c931c18be837c3ef2797e762455f5734dcdcd22c739ed6b2dbbd46c7ba5eb88b",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000016.splat",
+      "sha256": "b6b5a364c4c0689a3720effb1960766f5f25c165f3ec369c87e3b59182ca2a8c",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000017.splat",
+      "sha256": "e95e8f266dd7092ed71d143654a289a442ac58ce02fc55d9cde5c7b60421ede1",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000018.splat",
+      "sha256": "7bf91505d023e74af22f8b4066b3cc531c8d36a4b2252fd3912fd6bd31f83c3f",
+      "bytes": 1600000
+    },
+    {
+      "file": "frame_000019.splat",
+      "sha256": "13958929b6ddc219fbdfc1e988652c358bd1e63e308b3ab8c4eaf341d73492ec",
+      "bytes": 1600000
+    }
+  ],
+  "warnings": [
+    "Source video clock differs from splat clock: benchmark alignment review required"
+  ],
+  "limitations": [
+    "Structural CPU validation only; no GPU inference or perceptual quality certification."
+  ]
+}

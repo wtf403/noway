@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-15",
+  "purpose": "Reviewed model selection, not executable worker configuration",
+  "models": [
+    {
+      "id": "depth-anything/Video-Depth-Anything-Small",
+      "role": "primary temporal depth",
+      "license": "Apache-2.0",
+      "inputs": "ordered RGB frames; explicit shot boundary",
+      "outputs": "relative depth per frame; not calibrated metres",
+      "integration": [
+        "swift/Scripts/build-video-depth.py"
+      ],
+      "sources": [
+        "https://github.com/DepthAnything/Video-Depth-Anything/blob/main/README.md",
+        "https://huggingface.co/depth-anything/Video-Depth-Anything-Small"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "video_depth_anything_vits.pth",
+      "code_revision": "4f5ae23172ba60fd7bc11ef671cca678842c7072",
+      "weights_revision": "256875362cff76724b920335dfb4b29dd611f66e",
+      "checkpoint_sha256": "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609",
+      "execution": {
+        "device": "cuda",
+        "encoder": "vits",
+        "input_size": 518,
+        "mode": "streaming",
+        "precision": "float16 via upstream autocast; verify actual runtime"
+      },
+      "upstream_memory": {
+        "value": 6.8,
+        "unit": "GB",
+        "precision": "FP16",
+        "hardware": "A100",
+        "input_shape": [
+          1,
+          32,
+          518,
+          518
+        ],
+        "scope": "author offline benchmark; NOT T4 streaming guarantee"
+      },
+      "risks": [
+        "relative depth scale drift",
+        "streaming upstream is experimental",
+        "explicit --depth-backend vda --vda-mode streaming required: auto selects offline on CUDA",
+        "checkpoint hash is HF LFS metadata; verify downloaded bytes before execution"
+      ],
+      "sha256_origin": "HF LFS API metadata; comparator verifies downloaded bytes"
+    },
+    {
+      "id": "facebook/sam2.1-hiera-tiny",
+      "role": "primary prompted video masks",
+      "license": "Apache-2.0",
+      "inputs": "CFR shot + first-frame pixel-coordinate box",
+      "outputs": "per-frame binary masks, not refined alpha",
+      "integration": [
+        "swift/converter/spatial_converter/segmentation.py",
+        "swift/converter/spatial_converter/video_segmentation.py"
+      ],
+      "sources": [
+        "https://github.com/facebookresearch/sam2/blob/main/README.md"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "sam2.1_hiera_tiny.pt",
+      "download_url": "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt",
+      "code_revision": "2b90b9f5ceec907a1c18123530e92e794ad901a4",
+      "checkpoint_sha256": "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69",
+      "sha256_origin": "historical local execution report; downloaded bytes not reverified",
+      "config": "configs/sam2.1/sam2.1_hiera_t.yaml",
+      "execution": {
+        "device": "cuda",
+        "precision": "FP32 current adapter; test FP16 separately",
+        "offload_video_to_cpu": true,
+        "offload_state_to_cpu": true
+      },
+      "historical_evidence": "docs/validation/sam2-video-1-t4.json",
+      "risks": [
+        "one subject/shot in current adapter",
+        "fur/hair edges",
+        "state replay after restart",
+        "host RAM still grows with extracted frames"
+      ]
+    },
+    {
+      "id": "andraniksargsyan/migan",
+      "role": "optional remaining-hole RGB completion",
+      "license": "MIT (code and LICENSE-WEIGHTS)",
+      "inputs": "uint8 NCHW RGB + uint8 N1HW mask, known=255",
+      "outputs": "uint8 RGB at input geometry",
+      "integration": [
+        "swift/converter/spatial_converter/inpainting.py",
+        "swift/Scripts/build-background-fusion.py"
+      ],
+      "sources": [
+        "https://github.com/Picsart-AI-Research/MI-GAN/blob/main/README.md",
+        "https://github.com/Picsart-AI-Research/MI-GAN/blob/main/LICENSE-WEIGHTS"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "migan_pipeline_v2.onnx",
+      "weights_revision": "406830d0fa60666da0071c342ad2fbc8f30c5c64",
+      "code_revision": "2b793c5ece43f4253e32d4afc257120a5deed6f5",
+      "checkpoint_sha256": null,
+      "execution": {
+        "provider": "CUDAExecutionProvider",
+        "precision": "author ONNX graph; do not assume FP16"
+      },
+      "risks": [
+        "not temporally trained",
+        "native-resolution wrapper crops/resizes model input to 512",
+        "ORT CUDA/cuDNN compatibility",
+        "session CUDA presence does not prove all ONNX nodes use CUDA; profile provider assignments",
+        "local adapter restores known pixels exactly"
+      ]
+    },
+    {
+      "id": "depth-anything/Depth-Anything-V2-Small-hf",
+      "role": "explicit per-frame depth fallback",
+      "license": "Apache-2.0",
+      "inputs": "RGB image",
+      "outputs": "relative depth",
+      "integration": [
+        "swift/Scripts/build-first-frames.py",
+        "swift/Scripts/build-layered-video.py",
+        "swift/Scripts/build-video-depth.py"
+      ],
+      "sources": [
+        "https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "model.safetensors",
+      "weights_revision": "5426e4f0f36572d16453bbda7a8389317b1bef99",
+      "checkpoint_sha256": "3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70",
+      "risks": [
+        "no video temporal state",
+        "local_files_only needs preinstalled processor/config/weights",
+        "fallback must be explicit in job/result identity"
+      ],
+      "sha256_origin": "HF LFS API metadata; comparator verifies downloaded bytes"
+    },
+    {
+      "id": "Apple-SHARP/sharp_2572gikvuh",
+      "role": "research comparison for nearby viewpoints",
+      "license": "Apple Machine Learning Research Model License: research only; code separately licensed",
+      "inputs": "one RGB frame + focal estimate",
+      "outputs": "3D Gaussians; local splat32 sequence",
+      "integration": [
+        "swift/Scripts/build-splat-videos.py",
+        "swift/Scripts/splat-fleet.py",
+        "swift/Scripts/splat-batch.py"
+      ],
+      "sources": [
+        "https://github.com/apple-aiml-research/ml-sharp/blob/main/README.md",
+        "https://github.com/apple-aiml-research/ml-sharp/blob/main/LICENSE_MODEL"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "sharp_2572gikvuh.pt",
+      "download_url": "https://ml-site.cdn-apple.com/models/sharp/sharp_2572gikvuh.pt",
+      "code_revision": "aed6527499ef91cba3b54c18d49a870f25947190",
+      "checkpoint_sha256": null,
+      "risks": [
+        "research-only weights exclude commercial product development",
+        "independent frames can flicker",
+        "splat sequence bandwidth",
+        "nearby-view scope",
+        "historical peak timing only in prose, raw benchmark log not found"
+      ]
+    },
+    {
+      "id": "Big-LaMa/simple-lama-inpainting-v0.1.0",
+      "role": "existing optional image completion",
+      "license": "LaMa code Apache-2.0; exact redistributed TorchScript weight terms not independently established",
+      "inputs": "RGB + hole mask",
+      "outputs": "completed RGB",
+      "integration": [
+        "swift/Scripts/build-first-frames.py",
+        "swift/Scripts/build-layered-video.py",
+        "swift/Scripts/build-background-fusion.py"
+      ],
+      "sources": [
+        "https://github.com/advimman/lama/blob/main/LICENSE",
+        "https://github.com/enesmsahin/simple-lama-inpainting/blob/main/simple_lama_inpainting/models/model.py"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "big-lama.pt",
+      "download_url": "https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/big-lama.pt",
+      "checkpoint_sha256": null,
+      "risks": [
+        "third-party conversion",
+        "unversioned installed wrapper absent",
+        "image completion may flicker",
+        "prefer MI-GAN for auditable exact artifact/license"
+      ]
+    },
+    {
+      "id": "depth-anything/Depth-Anything-V2-Large-hf",
+      "role": "historical RN reference only",
+      "license": "CC-BY-NC-4.0",
+      "inputs": "RGB image",
+      "outputs": "relative depth",
+      "integration": [],
+      "sources": [
+        "https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint": "model.safetensors",
+      "checkpoint_sha256": null,
+      "risks": [
+        "referenced scripts/build-depth-photos.py absent in current masters",
+        "not primary commercial candidate"
+      ]
+    },
+    {
+      "id": "depth-anything/DA3-SMALL",
+      "role": "historical layered fixture reference / optional future geometry comparison",
+      "license": "Apache-2.0",
+      "inputs": "one or more images",
+      "outputs": "relative depth and camera pose",
+      "integration": [],
+      "sources": [
+        "https://huggingface.co/depth-anything/DA3-SMALL"
+      ],
+      "weight_available_in_masters": false,
+      "measured_peak_vram_mib": null,
+      "checkpoint_sha256": null,
+      "risks": [
+        "referenced scripts/build-layered-frame.py absent",
+        "not metric DA3METRIC-LARGE",
+        "no current local integration or benchmark"
+      ]
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "layered-video-vda-sam2-migan-v1",
+      "primary_gpu": "T4",
+      "fallback_gpu": "L4",
+      "status": "candidate-not-end-to-end-certified",
+      "model_ids": [
+        "depth-anything/Video-Depth-Anything-Small",
+        "facebook/sam2.1-hiera-tiny",
+        "andraniksargsyan/migan"
+      ],
+      "stages": [
+        "normalize orientation/CFR and split shots",
+        "VDA Small streaming raw depth",
+        "SAM2 Tiny prompted masks",
+        "background homography donor fusion",
+        "MI-GAN unresolved holes only",
+        "background depth repair and depth-track packaging",
+        "validate all track timestamps/hash/geometry and review novel views"
+      ],
+      "scheduling": "one GPU stage at a time; unload model between stages; bounded shot; profile host and device memory",
+      "fallback_policy": "on measured T4 OOM retain durable outputs, retry same pinned recipe on L4; record hardware; do not silently change model/precision/resolution",
+      "ready_to_execute": false,
+      "blockers": [
+        "weights not installed",
+        "pinned bytes sha256 absent for VDA/MI-GAN",
+        "no full-shot quality and end-to-end CUDA evidence"
+      ]
+    },
+    {
+      "id": "depth-video-vda-small-v1",
+      "primary_gpu": "T4",
+      "fallback_gpu": "L4",
+      "model_ids": [
+        "depth-anything/Video-Depth-Anything-Small"
+      ],
+      "status": "existing packaged assets; GPU provenance incomplete",
+      "ready_to_execute": false
+    },
+    {
+      "id": "sharp-per-frame-research-v1",
+      "primary_gpu": "T4",
+      "fallback_gpu": "L4",
+      "model_ids": [
+        "Apple-SHARP/sharp_2572gikvuh"
+      ],
+      "status": "research comparison only",
+      "ready_to_execute": false
+    }
+  ],
+  "execution_gate": [
+    "pin source + weights revision and SHA256",
+    "save source hash, shot timestamps, prompt and all settings",
+    "explicit backend/precision/device; no mock in production",
+    "preflight actual GPU/driver/CUDA/cuDNN/ORT providers",
+    "retain numerical raw outputs and hash receipts before packaging",
+    "benchmark peak allocated/reserved and whole-process GPU memory; do not treat samples as peaks"
+  ],
+  "benchmark_envelope": {
+    "maxOffset": 0.02,
+    "referenceDistance": 0.4,
+    "metricCalibration": false,
+    "scope": "research renderer parameters; no metric scene claim",
+    "smoke_limits": {
+      "seconds": 15,
+      "long_edge": 1280,
+      "fps": 30
+    },
+    "sam_prompt": {
+      "source": "swift/vidoes/1.mp4",
+      "source_sha256": "0ad8b73b7f88658c440897b862bbd65b6711ab35307234c9ba60ed7c8593fead",
+      "box": [
+        260,
+        570,
+        470,
+        930
+      ],
+      "origin": "recorded historical explicit prompt; no automatic subject selection"
+    }
+  },
+  "backend_pipeline_allowlist": [
+    {
+      "pipeline": "vda-depth-v1",
+      "format": "depth-video-v1",
+      "model_id": "depth-anything/Video-Depth-Anything-Small",
+      "method": "vda-small",
+      "scope": "depth only, not full SAM/MI-GAN chain",
+      "research_only": false
+    },
+    {
+      "pipeline": "dav2-depth-v1",
+      "format": "depth-video-v1",
+      "model_id": "depth-anything/Depth-Anything-V2-Small-hf",
+      "method": "dav2-small",
+      "scope": "explicit per-frame comparator; no temporal guarantee",
+      "research_only": false
+    },
+    {
+      "pipeline": "sharp-splat-v1",
+      "format": "splat-video-v1",
+      "model_id": "Apple-SHARP/sharp_2572gikvuh",
+      "scope": "explicitly authorized research benchmark",
+      "research_only": true
+    }
+  ]
+}

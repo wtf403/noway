@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "version": 1,
+  "format": "depth-track-v1",
+  "frames": 166,
+  "duration": 5.533333333333333,
+  "layered": true,
+  "tracks": {
+    "source": {
+      "file": "source.mp4",
+      "frames": 166,
+      "sha256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+      "bytes": 1295172
+    },
+    "depth": {
+      "file": "depth.mp4",
+      "frames": 166,
+      "sha256": "9bad5c90e99bcd203888ce75fc7cd944aea2965ce813a883adf2250974c3b47f",
+      "bytes": 31289504
+    },
+    "foregroundAlpha": {
+      "file": "fg_alpha.mp4",
+      "frames": 166,
+      "sha256": "28a3eafd906ced9df1787f57539f18f68f835929636a01384b84e38956d03c96",
+      "bytes": 633497
+    },
+    "background": {
+      "file": "bg.mp4",
+      "frames": 166,
+      "sha256": "a59fbbc04c19d61bc08132ec6e771b34ecc8644983660df6ce9fe01014ad913a",
+      "bytes": 3348430
+    },
+    "backgroundDepth": {
+      "file": "bg_depth.mp4",
+      "frames": 166,
+      "sha256": "ded761372c5c9a81e30f34b10e2873a67c08b25287d6bc085147e3274baffe74",
+      "bytes": 12254844
+    }
+  },
+  "limitations": [
+    "Lossless coding requires authoring round-trip evidence; codec tags alone do not prove it.",
+    "No perceptual quality or temporal reconstruction certification."
+  ],
+  "sceneFormat": "depth-video-v1",
+  "manifestSHA256": "7ad81da9bbf4c692c847ce4280a3b25bf4a076435dba6b650fef54bbd10597eb"
+}

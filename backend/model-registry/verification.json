@@ -1,0 +1,26 @@
+{
+  "checked_date": "2026-12-15",
+  "gpu_execution_performed": false,
+  "comparator_control_flow_tests": {
+    "passed": 4,
+    "uses_test_doubles": true,
+    "checks": [
+      "explicit DAV2 routing without mock",
+      "wrong GPU refuses",
+      "wrong checkpoint hash refuses",
+      "failed authoring never reported successful"
+    ]
+  },
+  "local_media_validation": {
+    "clip1_frames": 362,
+    "clip2_frames": 166,
+    "passed": true
+  },
+  "json_files_parsed": [
+    "depth-track-1-validation.json",
+    "test-matrix.json",
+    "registry.json",
+    "depth-track-2-validation.json",
+    "inventory.json"
+  ]
+}

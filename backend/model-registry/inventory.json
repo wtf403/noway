@@ -1,0 +1,613 @@
+{
+  "checked_date": "2026-12-15",
+  "scope": "/Users/wtf403/masters",
+  "exclusions": [
+    ".git",
+    ".venv",
+    "node_modules",
+    "site-packages",
+    "symlink targets",
+    "caches outside masters"
+  ],
+  "weight_files": [],
+  "scripts": [
+    {
+      "path": "swift/converter/spatial_converter/alignment.py",
+      "sha256": "5de97005394867dd2be899a24c03f9fefdeadc72eadf0928e2f75b0b4d7e3669",
+      "bytes": 3625
+    },
+    {
+      "path": "swift/converter/spatial_converter/worker_stage.py",
+      "sha256": "5d7c75ed032b87b306c4e5f4dad71f8cdc269849475cec01fdd10cfc6e36b081",
+      "bytes": 1126
+    },
+    {
+      "path": "swift/converter/spatial_converter/__init__.py",
+      "sha256": "4b3c33c485016f8f67be315cf0016beeb37151600c83f968638da405960def8f",
+      "bytes": 50
+    },
+    {
+      "path": "swift/converter/spatial_converter/inpainting.py",
+      "sha256": "1b4266858b461b28d616ada371981079fb923fd36a846c94b990ddb31e3261a9",
+      "bytes": 2549
+    },
+    {
+      "path": "swift/converter/spatial_converter/checkpoints.py",
+      "sha256": "7e946e46d7d5c436dbd73740c78d0b623f712ed3f99ebb12a07aa7d288ae367e",
+      "bytes": 4732
+    },
+    {
+      "path": "swift/converter/spatial_converter/cli.py",
+      "sha256": "b1c5f06ac752dc1e614f32124882fad97801e6d5cd6dc39eb80a56fd6749fd8d",
+      "bytes": 2960
+    },
+    {
+      "path": "swift/converter/spatial_converter/sync_worker.py",
+      "sha256": "8964569e599e33ccd9c5ab15eb0bad3ecff6cb4366289d73ee32284bdfdf14f8",
+      "bytes": 3980
+    },
+    {
+      "path": "swift/converter/spatial_converter/video_segmentation.py",
+      "sha256": "6eea52d20aacc3f5da79c79812d1b3a36347ac8f5fb6704de448493d219bebe9",
+      "bytes": 6089
+    },
+    {
+      "path": "swift/converter/spatial_converter/reference.py",
+      "sha256": "3770726d2817a145c1b55ecc056795d348100c8c76dc32348c9e417b23e7cfd3",
+      "bytes": 5107
+    },
+    {
+      "path": "swift/converter/spatial_converter/segmentation.py",
+      "sha256": "ce17fc7fa4662daed60c14eb2f5d288db9793bc034c40fc0dad74cd721c5c362",
+      "bytes": 4214
+    },
+    {
+      "path": "swift/converter/spatial_converter/validation.py",
+      "sha256": "89fd08af2f08ed02760e8e9db6dab6cfc23ba5e0a80c7ec7666c5ebb2d031cad",
+      "bytes": 7294
+    },
+    {
+      "path": "swift/Scripts/test-splat-fleet.py",
+      "sha256": "fd36f2284c799e3c69d8de6c6910f4cb98a6af444262db4dfb39fde7e723aa56",
+      "bytes": 6190
+    },
+    {
+      "path": "swift/Scripts/build-colab-ca.py",
+      "sha256": "781b95e8e973a20c9b50fae942fb86ca90b61be3e62e0bcf9c1951ef79d48f31",
+      "bytes": 1820
+    },
+    {
+      "path": "swift/Scripts/build-background-fusion.py",
+      "sha256": "3d921d574d0c2edcdbdcef313d0e3cf6c058582c075525c86878fed238556cac",
+      "bytes": 24530
+    },
+    {
+      "path": "swift/Scripts/build-splat-videos.py",
+      "sha256": "5842011e56a9cbfab7f3596094de67c29bfdf9724a7d081b9eac2fe0fd42a555",
+      "bytes": 12360
+    },
+    {
+      "path": "swift/Scripts/colab-splat-recover.py",
+      "sha256": "d58bb17be35b002dcc68b8e2566aa9d924b2bf521c7338b4615c63f88b1c1f1e",
+      "bytes": 2079
+    },
+    {
+      "path": "swift/Scripts/sync-splat-worker.py",
+      "sha256": "514074be1f17ca61545f6cb7083c8a6cbd34e6d48b1d33056405d957445a9b8c",
+      "bytes": 3180
+    },
+    {
+      "path": "swift/Scripts/test-splat-packing.py",
+      "sha256": "93a7d0bf82ea999b3b1abdcb62dd22f5284ef18175db926368a57abb26cf104d",
+      "bytes": 3117
+    },
+    {
+      "path": "swift/Scripts/build-video-scene.py",
+      "sha256": "ea879b87793651d617e875942042b11b81ef5f86cc5c0d47632ff9beb6398092",
+      "bytes": 4425
+    },
+    {
+      "path": "swift/Scripts/test-video-depth.py",
+      "sha256": "55390a7cece2d06612e0d67cc96f0ad79f91c2a81a9ccc1b838719d23cc24a54",
+      "bytes": 7724
+    },
+    {
+      "path": "swift/Scripts/build-first-frames.py",
+      "sha256": "15d0e308ee375b6540b71e1d68853377f73217238208780603298303588a1f8f",
+      "bytes": 5332
+    },
+    {
+      "path": "swift/Scripts/build-layered-video.py",
+      "sha256": "fb241d9427f41fb4c8d57ef4c99277bc09546cd6f41554a5b2b3e4df9807421d",
+      "bytes": 12217
+    },
+    {
+      "path": "swift/Scripts/build-video-depth.py",
+      "sha256": "841d60eb511330851eb62c876a82d3076e04f23a76f485dd740dcc64ea2e35c3",
+      "bytes": 20633
+    },
+    {
+      "path": "swift/Scripts/spatial-fleet.py",
+      "sha256": "b52115d5a991fac64e2ebea652c48d36e9543e251d1950c05cc20c536aefeb6b",
+      "bytes": 5808
+    },
+    {
+      "path": "swift/Scripts/splat-batch.py",
+      "sha256": "4b64fda3064c62b1b0d5e1e31ae4ef31fcb29a2f487eee97b7e323db5ecb8613",
+      "bytes": 12245
+    },
+    {
+      "path": "swift/Scripts/splat-fleet.py",
+      "sha256": "7a69dd6b078de2f20ccd3413aacc11cbe4fcdb256a4ab4371465a63016cc3ad6",
+      "bytes": 24037
+    },
+    {
+      "path": "swift/Scripts/test-spatial-fleet.py",
+      "sha256": "ddbdc3bdac993dea44eba318e1ffe1873867119b5cb11c7f3d3c1154775e9ce8",
+      "bytes": 1090
+    },
+    {
+      "path": "swift/Scripts/test-background-fusion.py",
+      "sha256": "addd5b14c5bea95b9324cb7047eaf67a7d636f43fd8d258e0cd66026fee0c9ce",
+      "bytes": 4716
+    }
+  ],
+  "asset_manifests": [
+    {
+      "path": "swift/App/FirstFrames/1/manifest.json",
+      "sha256": "b1afcd461cdc017518abdd111e675f3c6bccabcabbdc25c3962df82afa3a0e2f",
+      "metadata": {
+        "version": 1,
+        "title": "Video 1 · first frame",
+        "width": 720,
+        "height": 1280,
+        "color": "color.png",
+        "depth": "depth.u16",
+        "background": "background.png",
+        "depthEncoding": "uint16_le_inverse_normalized",
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "sourceSHA256": "0ad8b73b7f88658c440897b862bbd65b6711ab35307234c9ba60ed7c8593fead",
+        "colorPixelSHA256": "fe5cd2354d7ea92942251bb19fdfb4de4fb879d40026c5b1b28f296c9b542d2d",
+        "depthModel": "depth-anything/Depth-Anything-V2-Small-hf",
+        "backgroundModel": "Big-LaMa",
+        "inpaintFraction": 0.4818880208333333,
+        "visiblePixelsModified": 0,
+        "metricCalibration": false
+      }
+    },
+    {
+      "path": "swift/App/FirstFrames/4/manifest.json",
+      "sha256": "23f040d3551b513862e5691cc83f3de21b2bce327ad30ee31818f9f4baa4a505",
+      "metadata": {
+        "version": 1,
+        "title": "Video 4 · first frame",
+        "width": 720,
+        "height": 1280,
+        "color": "color.png",
+        "depth": "depth.u16",
+        "background": "background.png",
+        "depthEncoding": "uint16_le_inverse_normalized",
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "sourceSHA256": "c679d983a60b2e1660aabd1a34349cd01fbd0726a197441ef35bc676bdfb3efc",
+        "colorPixelSHA256": "ee6c208b8a31d5129be5e74cdcae6b82c3a121a1e9cb4337f98ecdf7a342b04e",
+        "depthModel": "depth-anything/Depth-Anything-V2-Small-hf",
+        "backgroundModel": "Big-LaMa",
+        "inpaintFraction": 0.28376953125,
+        "visiblePixelsModified": 0,
+        "metricCalibration": false
+      }
+    },
+    {
+      "path": "swift/App/FirstFrames/3/manifest.json",
+      "sha256": "be2897446ad0d0180f706a089cce22f06df3bdb041d11ca6623b04c31f52e2c4",
+      "metadata": {
+        "version": 1,
+        "title": "Video 3 · first frame",
+        "width": 686,
+        "height": 1220,
+        "color": "color.png",
+        "depth": "depth.u16",
+        "background": "background.png",
+        "depthEncoding": "uint16_le_inverse_normalized",
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "sourceSHA256": "74a2666e125617f5112dba091dafbe3ca2636e23a7f0857421fb64eb3cfc372e",
+        "colorPixelSHA256": "37aba89712255a0d627d3f4b40ef7d3ecc4de392dfe37396d7544c9d0c1247c4",
+        "depthModel": "depth-anything/Depth-Anything-V2-Small-hf",
+        "backgroundModel": "Big-LaMa",
+        "inpaintFraction": 0.5073639057496535,
+        "visiblePixelsModified": 0,
+        "metricCalibration": false
+      }
+    },
+    {
+      "path": "swift/App/FirstFrames/2/manifest.json",
+      "sha256": "94f55829329d3abc385ba041a9b0b6019f33e850e8d83a54f5f9c2c9a37e3c14",
+      "metadata": {
+        "version": 1,
+        "title": "Video 2 · first frame",
+        "width": 720,
+        "height": 1280,
+        "color": "color.png",
+        "depth": "depth.u16",
+        "background": "background.png",
+        "depthEncoding": "uint16_le_inverse_normalized",
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+        "colorPixelSHA256": "7b901a9440589d40ea0172124ab4bf866bf80d9d02ac269a0c69955128e0615f",
+        "depthModel": "depth-anything/Depth-Anything-V2-Small-hf",
+        "backgroundModel": "Big-LaMa",
+        "inpaintFraction": 0.28178602430555555,
+        "visiblePixelsModified": 0,
+        "metricCalibration": false
+      }
+    },
+    {
+      "path": "swift/App/FirstFrames/5/manifest.json",
+      "sha256": "14ff787024c2eab237ced879dbbd9a02afecf967911ed474762678bd5310e7e9",
+      "metadata": {
+        "version": 1,
+        "title": "Video 5 · first frame",
+        "width": 720,
+        "height": 1280,
+        "color": "color.png",
+        "depth": "depth.u16",
+        "background": "background.png",
+        "depthEncoding": "uint16_le_inverse_normalized",
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "sourceSHA256": "1d0aca19a53dd3f8576b78c0f51a34190e381cc2595c2d21dddf358f9af28175",
+        "colorPixelSHA256": "33b1739276528ec641981e37ee09d8de1aaca8ae7d8aa93211209b96e2e6e194",
+        "depthModel": "depth-anything/Depth-Anything-V2-Small-hf",
+        "backgroundModel": "Big-LaMa",
+        "inpaintFraction": 0.35093098958333335,
+        "visiblePixelsModified": 0,
+        "metricCalibration": false
+      }
+    },
+    {
+      "path": "swift/App/DepthTracks/1/manifest.json",
+      "sha256": "abb0270c587fc5b7b960eb1a67588aaa607d0fef44590cedbeb160b79b0ee558",
+      "metadata": {
+        "version": 1,
+        "title": "1",
+        "fps": 30.0,
+        "duration": 12.066666666666666,
+        "width": 720,
+        "height": 1280,
+        "frameCount": 362,
+        "depth": "depth.mp4",
+        "depthCodec": "hevc_main10_lossless",
+        "depthEncoding": "uint10_luma_inverse_normalized",
+        "depthBits": 10,
+        "depthScaling": "luma/1023",
+        "colorRange": "pc",
+        "source": "source.mp4",
+        "sourceDuration": 12.066667,
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "metricCalibration": false,
+        "depthModel": "video-depth-anything-vits",
+        "depthMode": "streaming",
+        "sourceSHA256": "0ad8b73b7f88658c440897b862bbd65b6711ab35307234c9ba60ed7c8593fead",
+        "depthRangeLow": 0.7910337448120117,
+        "depthRangeHigh": 10.646014213562012
+      }
+    },
+    {
+      "path": "swift/App/DepthTracks/2/fusion-settings.json",
+      "sha256": "bdecf8bf85990bcc5b9203ba734b2560fc120508b258e846e6703c753015d6ef",
+      "metadata": {
+        "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+        "fps": 30.0,
+        "window": 15,
+        "depthDelta": 0.05,
+        "foregroundThreshold": 0.24,
+        "mask": null,
+        "inpaint": false,
+        "depthVideo": "App/DepthTracks/2/depth.mp4",
+        "pipelineVersion": 2
+      }
+    },
+    {
+      "path": "swift/App/DepthTracks/2/manifest.json",
+      "sha256": "7ad81da9bbf4c692c847ce4280a3b25bf4a076435dba6b650fef54bbd10597eb",
+      "metadata": {
+        "version": 1,
+        "title": "2",
+        "fps": 30.0,
+        "duration": 5.533333333333333,
+        "width": 720,
+        "height": 1280,
+        "frameCount": 166,
+        "depth": "depth.mp4",
+        "depthCodec": "hevc_main10_lossless",
+        "depthEncoding": "uint10_luma_inverse_normalized",
+        "depthBits": 10,
+        "depthScaling": "luma/1023",
+        "colorRange": "pc",
+        "source": "source.mp4",
+        "sourceDuration": 5.533333,
+        "nearMeters": 0.025,
+        "farMeters": 0.18,
+        "referenceDistance": 0.4,
+        "maxOffset": 0.02,
+        "metricCalibration": false,
+        "depthModel": "video-depth-anything-vits",
+        "depthMode": "streaming",
+        "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+        "depthRangeLow": 0.0,
+        "depthRangeHigh": 8.120444316864024,
+        "foregroundAlpha": "fg_alpha.mp4",
+        "background": "bg.mp4",
+        "backgroundDepth": "bg_depth.mp4",
+        "layerPipeline": "temporal-fusion-v1",
+        "foregroundInpaintFraction": 0.4313852153405288
+      }
+    },
+    {
+      "path": "swift/App/DepthTracks/2/build-settings.json",
+      "sha256": "ef744e81e4754e395dd4558fea7932e49ace6b233419990b45e386468902fe17",
+      "metadata": {
+        "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+        "fps": 30.0,
+        "seconds": null,
+        "longEdge": null,
+        "inputSize": 518,
+        "device": "mps",
+        "depthBackend": "vda",
+        "depthModel": "video-depth-anything-vits",
+        "depthMode": "streaming",
+        "pipelineVersion": 2
+      }
+    },
+    {
+      "path": "swift/App/SplatVideosSample/4/sequence.json",
+      "sha256": "e2c5c24e6cdba1d07e6b6aa58ad61ebb2301273e84d416ac8577d928bce52905",
+      "metadata": {
+        "coordinateSystem": "opencv",
+        "duration": 0.6666666666666666,
+        "focalLength": 610.9765197553074,
+        "format": "splat32",
+        "fps": 30,
+        "frameCount": 20,
+        "height": 768,
+        "title": "4",
+        "version": 1,
+        "video": "source.mp4",
+        "width": 432
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/1/sequence.json",
+      "sha256": "a586a2e1eefd30b8fe33d52990be1c6e701de59def793afd5162a492d3a42a02",
+      "metadata": {
+        "version": 1,
+        "title": "1",
+        "fps": 30.0,
+        "duration": 12.066666666666666,
+        "width": 432,
+        "height": 768,
+        "focalLength": 610.9765197553074,
+        "format": "splat32",
+        "coordinateSystem": "opencv",
+        "video": "source.mp4",
+        "frameCount": 362
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/1/build-settings.json",
+      "sha256": "cddce89869d7090af634f023b5e5e63474cd28ffcb520fadf672fcb8af92fd52",
+      "metadata": {
+        "sourceSHA256": "0ad8b73b7f88658c440897b862bbd65b6711ab35307234c9ba60ed7c8593fead",
+        "fps": 30.0,
+        "maxSplats": 50000,
+        "maxSize": 768,
+        "seconds": null,
+        "precision": "float16",
+        "device": "cuda",
+        "pipelineVersion": 2
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/4/sequence.json",
+      "sha256": "9061bfadd7aecc060758142a3062605386626b1c03d7034fe69aabd2d80943e8",
+      "metadata": {
+        "version": 1,
+        "title": "4",
+        "fps": 30.0,
+        "duration": 6.266666666666667,
+        "width": 432,
+        "height": 768,
+        "focalLength": 610.9765197553074,
+        "format": "splat32",
+        "coordinateSystem": "opencv",
+        "video": "source.mp4",
+        "frameCount": 188
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/4/build-settings.json",
+      "sha256": "db66dfbb7bf17b30918eadeea8cff66cf751298cfdd244c4be029ef06e3d8c87",
+      "metadata": {
+        "sourceSHA256": "c679d983a60b2e1660aabd1a34349cd01fbd0726a197441ef35bc676bdfb3efc",
+        "fps": 30.0,
+        "maxSplats": 50000,
+        "maxSize": 768,
+        "seconds": null,
+        "precision": "float16",
+        "device": "cuda",
+        "pipelineVersion": 2
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/3/sequence.json",
+      "sha256": "97ab431826ec5959f13d580dfcf7ed023e8f19e631a3018e41f5a5e9b7320c56",
+      "metadata": {
+        "version": 1,
+        "title": "3",
+        "fps": 30.0,
+        "duration": 7.666666666666667,
+        "width": 432,
+        "height": 768,
+        "focalLength": 610.9765197553074,
+        "format": "splat32",
+        "coordinateSystem": "opencv",
+        "video": "source.mp4",
+        "frameCount": 230
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/3/build-settings.json",
+      "sha256": "330ec2fa3e48d59a7ee49761d1187d4eb393dd74541b5cf2ed5874700d1011a5",
+      "metadata": {
+        "sourceSHA256": "74a2666e125617f5112dba091dafbe3ca2636e23a7f0857421fb64eb3cfc372e",
+        "fps": 30.0,
+        "maxSplats": 50000,
+        "maxSize": 768,
+        "seconds": null,
+        "precision": "float16",
+        "device": "cuda",
+        "pipelineVersion": 2
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/2/sequence.json",
+      "sha256": "e07def8b3a550f6d122af1b2764611dfb359a13762f0efea88adcd8884dd70c2",
+      "metadata": {
+        "version": 1,
+        "title": "2",
+        "fps": 30.0,
+        "duration": 5.533333333333333,
+        "width": 432,
+        "height": 768,
+        "focalLength": 610.9765197553074,
+        "format": "splat32",
+        "coordinateSystem": "opencv",
+        "video": "source.mp4",
+        "frameCount": 166
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/2/build-settings.json",
+      "sha256": "efb2d61e51a4a74fc80ae23450fcd36d96fefbba40e8fd5d9cbf78eda9a0d0f1",
+      "metadata": {
+        "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+        "fps": 30.0,
+        "maxSplats": 50000,
+        "maxSize": 768,
+        "seconds": null,
+        "precision": "float16",
+        "device": "cuda",
+        "pipelineVersion": 2
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/5/sequence.json",
+      "sha256": "23ad8ebadf53f6ad5a5a3a5e1908a0c2a0197f20bf2d53a77ba14524bbacc31a",
+      "metadata": {
+        "version": 1,
+        "title": "5",
+        "fps": 30.0,
+        "duration": 9.333333333333334,
+        "width": 432,
+        "height": 768,
+        "focalLength": 610.9765197553074,
+        "format": "splat32",
+        "coordinateSystem": "opencv",
+        "video": "source.mp4",
+        "frameCount": 280
+      }
+    },
+    {
+      "path": "swift/App/SplatVideos/5/build-settings.json",
+      "sha256": "4c64db42d2c5f4996f62bcbe7d61ac4fd75e46e47fd562c6cf676c27303853bd",
+      "metadata": {
+        "sourceSHA256": "1d0aca19a53dd3f8576b78c0f51a34190e381cc2595c2d21dddf358f9af28175",
+        "fps": 30.0,
+        "maxSplats": 50000,
+        "maxSize": 768,
+        "seconds": null,
+        "precision": "float16",
+        "device": "cuda",
+        "pipelineVersion": 2
+      }
+    }
+  ],
+  "upstream_revisions": {
+    "vda-code": {
+      "url": "https://api.github.com/repos/DepthAnything/Video-Depth-Anything/commits/main",
+      "revision": "4f5ae23172ba60fd7bc11ef671cca678842c7072",
+      "files": [],
+      "status": "retrieved"
+    },
+    "sam2-code": {
+      "url": "https://api.github.com/repos/facebookresearch/sam2/commits/main",
+      "revision": "2b90b9f5ceec907a1c18123530e92e794ad901a4",
+      "files": [],
+      "status": "retrieved"
+    },
+    "migan-code": {
+      "url": "https://api.github.com/repos/Picsart-AI-Research/MI-GAN/commits/main",
+      "revision": "2b793c5ece43f4253e32d4afc257120a5deed6f5",
+      "files": [],
+      "status": "retrieved"
+    },
+    "sharp-code": {
+      "url": "https://api.github.com/repos/apple-aiml-research/ml-sharp/commits/main",
+      "revision": "aed6527499ef91cba3b54c18d49a870f25947190",
+      "files": [],
+      "status": "retrieved"
+    },
+    "vda-small": {
+      "url": "https://huggingface.co/api/models/depth-anything/Video-Depth-Anything-Small",
+      "revision": "256875362cff76724b920335dfb4b29dd611f66e",
+      "files": [
+        ".gitattributes",
+        "README.md",
+        "video_depth_anything_vits.pth"
+      ],
+      "status": "retrieved"
+    },
+    "dav2-small": {
+      "url": "https://huggingface.co/api/models/depth-anything/Depth-Anything-V2-Small-hf",
+      "revision": "5426e4f0f36572d16453bbda7a8389317b1bef99",
+      "files": [
+        ".gitattributes",
+        "README.md",
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json"
+      ],
+      "status": "retrieved"
+    },
+    "migan": {
+      "url": "https://huggingface.co/api/models/andraniksargsyan/migan",
+      "revision": "406830d0fa60666da0071c342ad2fbc8f30c5c64",
+      "files": [
+        ".gitattributes",
+        "LICENSE",
+        "README.md",
+        "migan.onnx",
+        "migan_pipeline_v2.onnx"
+      ],
+      "status": "retrieved"
+    }
+  },
+  "note": "Source hashes identify inventory snapshot. Asset manifest metadata is not proof of GPU execution or quality."
+}
