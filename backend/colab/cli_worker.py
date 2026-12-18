@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -12,6 +13,18 @@ import threading
 from urllib.parse import urljoin, urlsplit
 
 import requests
+
+
+def progress_from_log(path, fraction):
+    """Latest ``<label> depth N/M`` line in a converter log, mapped to 0…1."""
+    if not path.is_file():
+        return None
+    value = None
+    for line in path.read_text(errors='replace').splitlines():
+        match = re.search(r'depth (\d+)/(\d+)', line)
+        if match and int(match.group(2)) > 0:
+            value = fraction * min(1.0, int(match.group(1)) / int(match.group(2)))
+    return value
 
 
 def archive_source(repo):
@@ -76,23 +89,46 @@ def run_one(args):
     stopped, lost = threading.Event(), threading.Event()
     directory = args.evidence / job_id
     directory.mkdir(parents=True, exist_ok=False)
+    reported = [0.0]
+
+    def report(client, value):
+        value = round(min(max(value, 0.0), 0.999), 3)
+        if value <= reported[0]:
+            return True
+        reported[0] = value
+        try:
+            response = client.post(args.backend.rstrip('/') + endpoint + '/heartbeat',
+                json=dict(lease_token=lease['lease_token'], progress=value),
+                timeout=(15, 30), allow_redirects=False)
+        except requests.RequestException:
+            return False
+        return response.status_code in (200, 204)
 
     def heartbeat():
         with requests.Session() as heartbeat_client:
             heartbeat_client.headers['Authorization'] = 'Bearer ' + token
             while not stopped.wait(120):
-                try:
-                    response = heartbeat_client.post(args.backend.rstrip('/') + endpoint + '/heartbeat',
-                        json=dict(lease_token=lease['lease_token'], progress=0.1),
-                        timeout=(15, 30), allow_redirects=False)
-                    if response.status_code not in (200, 204):
-                        lost.set()
-                        break
-                except requests.RequestException:
+                if not report(heartbeat_client, reported[0]):
                     lost.set()
                     break
     thread = threading.Thread(target=heartbeat, daemon=True)
     thread.start()
+    progress_client = requests.Session()
+    progress_client.headers['Authorization'] = 'Bearer ' + token
+
+    def progress(value):
+        if not report(progress_client, value):
+            lost.set()
+
+    def watch_log():
+        # The guest log is written by the Colab execution and read back here.
+        path = directory / 'run.log'
+        while not stopped.wait(5):
+            value = progress_from_log(path, 0.9)
+            if value is not None:
+                progress(value)
+
+    watcher = threading.Thread(target=watch_log, daemon=True)
     try:
         source = lease['source']
         if source['size'] > 32 * 1024 * 1024:
@@ -102,12 +138,16 @@ def run_one(args):
         fingerprint = hashlib.sha256(payload).hexdigest()
         if len(payload) != source['size'] or fingerprint != source['sha256']:
             raise ValueError('Downloaded source hash/size mismatch')
+        progress(0.05)
         config = dict(job_id=job_id, input=base64.b64encode(payload).decode(), upload_sha256=fingerprint,
                       archive=archive_source(args.repo), method=args.method, seconds=args.seconds,
                       long_edge=args.long_edge, expected_gpu=args.gpu)
         guest = Path(__file__).with_name('remote_job.py').read_text()
         script = 'CONFIG = ' + repr(config) + '\n' + guest
+        watcher.start()
         output = remote_execute(args.session, script, directory, 'run')
+        stopped.set()
+        watcher.join(timeout=5)
         # Remove the uploaded source from the generated transient program after execution.
         (directory / 'run.py').unlink()
         lines = [line.removeprefix('NOWAY_RESULT:') for line in output.splitlines() if line.startswith('NOWAY_RESULT:')]
@@ -120,6 +160,7 @@ def run_one(args):
             script = 'from pathlib import Path\nprint(Path(' + repr('/content/noway-cli/' + job_id + '/worker.log') + ').read_text()[-30000:])\n'
             remote_execute(args.session, script, directory, 'diagnostic', timeout=120)
             raise RuntimeError('Guest pipeline failed; see diagnostic.log')
+        progress(0.95)
         remote = receipt['remote_job']
         script = 'import base64\nfrom pathlib import Path\nprint("NOWAY_BUNDLE:" + base64.b64encode(Path(' + repr(remote + '/bundle.zip') + ').read_bytes()).decode())\n'
         output = remote_execute(args.session, script, directory, 'fetch', timeout=180)
@@ -147,6 +188,8 @@ def run_one(args):
         raise
     finally:
         stopped.set()
+        watcher.join(timeout=5)
+        progress_client.close()
         thread.join(timeout=35)
         client.close()
 

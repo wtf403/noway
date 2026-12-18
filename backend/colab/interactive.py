@@ -2,13 +2,31 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import threading
+import time
 from urllib.parse import urljoin, urlsplit
 import zipfile
 
 import requests
 from worker import run
+
+
+def _progress_from_line(line, fraction):
+    """Map a converter log line to 0…1 progress, or None when it says nothing.
+
+    The converter prints ``<label> depth 40/120`` per frame; everything after
+    inference (range pooling, depth encode, verification, upload) is covered by
+    ``fraction`` so the bar never finishes before the result is stored.
+    """
+    match = re.search(r'depth (\d+)/(\d+)', line)
+    if not match:
+        return None
+    done, total = int(match.group(1)), int(match.group(2))
+    if total <= 0:
+        return None
+    return fraction * min(1.0, done / total)
 
 
 def process_one(base_url, token, worker_id, source_root, vda_root, weights_root,
@@ -37,30 +55,58 @@ def process_one(base_url, token, worker_id, source_root, vda_root, weights_root,
         return {'status': 'idle'}
     lease = claim.json()
     job_id, lease_token = lease['job_id'], lease['lease_token']
-    import re
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', job_id):
         raise ValueError('Invalid backend job ID')
     endpoint = '/v1/worker/jobs/' + job_id
     stopped, lost = threading.Event(), threading.Event()
+    # Highest progress reported so far; the server only ever takes the max.
+    reported = [0.0]
+
+    def report(client, value):
+        value = round(min(max(value, 0.0), 0.999), 3)
+        if value <= reported[0]:
+            return True
+        reported[0] = value
+        try:
+            response = client.post(base_url.rstrip('/') + endpoint + '/heartbeat',
+                json={'lease_token': lease_token, 'progress': value},
+                timeout=(15, 30), allow_redirects=False)
+        except requests.RequestException:
+            return False
+        return response.status_code in (200, 204)
 
     def heartbeat():
         # Separate session: requests.Session is not shared across threads.
         with requests.Session() as client:
             client.headers['Authorization'] = 'Bearer ' + token
             while not stopped.wait(120):
-                try:
-                    response = client.post(base_url.rstrip('/') + endpoint + '/heartbeat',
-                        json={'lease_token': lease_token, 'progress': 0.1},
-                        timeout=(15, 30), allow_redirects=False)
-                    if response.status_code not in (200, 204):
-                        lost.set()
-                        return
-                except requests.RequestException:
+                if not report(client, reported[0]):
                     lost.set()
                     return
 
     thread = threading.Thread(target=heartbeat, daemon=True)
     thread.start()
+    progress_client = requests.Session()
+    progress_client.headers['Authorization'] = 'Bearer ' + token
+
+    def progress(value):
+        if not report(progress_client, value):
+            lost.set()
+
+    def watch_log(path):
+        """Follow the converter log while inference runs and report progress."""
+        while not stopped.is_set():
+            if path.is_file():
+                with path.open() as stream:
+                    for line in stream:
+                        value = _progress_from_line(line, 0.9)
+                        if value is not None:
+                            progress(value)
+                        if stopped.is_set():
+                            return
+            stopped.wait(2)
+
+    watcher = None
     try:
         work_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='lease-', dir=work_root) as tmp:
@@ -81,14 +127,21 @@ def process_one(base_url, token, worker_id, source_root, vda_root, weights_root,
                 response.close()
             if size != source['size'] or sha.hexdigest() != source['sha256']:
                 raise ValueError('Downloaded source hash/size mismatch')
+            progress(0.05)
             if lost.is_set():
                 raise RuntimeError('Lease lost before inference')
             job = dict(schema_version=1, job_id=job_id, pipeline='vda-depth-v1',
                 input_path=str(clip), output_dir=str(local / 'result'),
                 gpu_profile=gpu_profile, checkpoint_sha256=checkpoint_sha256)
+            watcher = threading.Thread(target=watch_log, args=(local / 'result' / job_id / 'worker.log',), daemon=True)
+            watcher.start()
             result = run(job, source_root, vda_root, weights_root, local / 'compute')
+            stopped.set()
+            if watcher:
+                watcher.join(timeout=5)
             if result['status'] != 'ready':
                 raise RuntimeError('Inference failed: ' + result.get('error_type', 'unknown'))
+            progress(0.95)
             if lost.is_set():
                 raise RuntimeError('Lease lost; result not uploaded')
             output = local / 'result' / job_id
@@ -111,5 +164,8 @@ def process_one(base_url, token, worker_id, source_root, vda_root, weights_root,
         raise
     finally:
         stopped.set()
+        if watcher:
+            watcher.join(timeout=5)
+        progress_client.close()
         thread.join(timeout=35)
         session.close()
