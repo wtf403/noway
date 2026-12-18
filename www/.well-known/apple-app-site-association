@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["TEAMID.com.wtf403.parallax.Parallax"],
+        "components": [
+          { "/": "/*", "exclude": true },
+          { "/": "/[A-Za-z2-9]{8}", "comment": "Clip share links open in Noway" },
+          { "/": "/assets/*", "exclude": true },
+          { "/": "/v1/*", "exclude": true },
+          { "/": "/media/*", "exclude": true }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["TEAMID.com.wtf403.parallax.Parallax"]
+  }
+}

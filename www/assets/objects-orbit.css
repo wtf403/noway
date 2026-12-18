@@ -1,0 +1,18 @@
+/* Keep the selection controls and centered phone from the original composition. */
+.stage canvas.objects-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.stage .object{z-index:3;color:#f3ebe0;-webkit-tap-highlight-color:transparent;touch-action:none}
+.stage .object:focus-visible{outline-offset:2px}
+.stage .object span{color:#fff;pointer-events:none;padding:2px 5px;background:#11191bea;border-radius:4px}
+.stage[data-renderer="webgl"] .object svg,.stage[data-renderer="webgl"] .passport-leaf{visibility:hidden}
+.stage .phone{pointer-events:none}
+.stage .passport-leaf{position:absolute;inset:14% 24%;border:1px solid #dac59e;border-radius:2px;display:none;transform-origin:0 50%;background:#b3a58c;box-shadow:inset -5px 0 #ddd2aa}
+.stage:not([data-renderer="webgl"]) .object[data-index="2"][aria-pressed="true"] .passport-leaf{display:block;transform:perspective(200px) rotateY(-155deg)}
+.stage:not([data-renderer="webgl"]) .object[aria-pressed="true"] svg{animation:none;transform:perspective(140px) rotateY(27deg) rotateZ(-9deg)}
+.stage .object .miniature{position:absolute;inset:0;display:block;pointer-events:none}
+.stage .object .miniature>svg{position:absolute;inset:0}
+@media(max-width:650px){
+ main{grid-template-rows:minmax(0,172px) minmax(0,1fr)}
+ aside{overscroll-behavior:contain;scrollbar-width:thin}
+ aside #status{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;display:block}
+ .stage .hint{bottom:8px}
+}

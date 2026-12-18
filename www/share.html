@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{TITLE}} · Noway</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+
+  <meta property="og:type" content="video.other">
+  <meta property="og:site_name" content="Noway">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{URL}}">
+  <meta property="og:image" content="{{IMAGE_URL}}">
+  <meta property="og:video" content="{{VIDEO_URL}}">
+  <meta property="og:video:secure_url" content="{{VIDEO_URL}}">
+  <meta property="og:video:type" content="video/mp4">
+
+  <meta name="twitter:card" content="player">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+  <meta name="twitter:image" content="{{IMAGE_URL}}">
+  <meta name="twitter:player" content="{{URL}}">
+
+  <link rel="canonical" href="{{URL}}">
+  <link rel="icon" href="/assets/icon.png">
+  <link rel="apple-touch-icon" href="/assets/icon.png">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <main class="clip">
+    <header class="clip-head">
+      <p class="eyebrow">Noway clip</p>
+      <h1>{{TITLE}}</h1>
+      <p class="meta">{{CITY}} · <time datetime="{{CAPTURED_AT}}">{{CAPTURED_AT}}</time></p>
+    </header>
+
+    <figure class="stage">
+      <img src="{{IMAGE_URL}}" alt="{{TITLE}}" width="1200" height="675">
+    </figure>
+
+    <p class="actions">
+      <a class="button" href="{{APP_URL}}">Open in Noway</a>
+      <a class="link" href="{{VIDEO_URL}}" download>Download the clip</a>
+    </p>
+
+    <details class="more">
+      <summary>Clip details</summary>
+      <dl>
+        <dt>Code</dt><dd>{{CODE}}</dd>
+        <dt>Format</dt><dd>{{FORMAT}}</dd>
+        <dt>Captured</dt><dd>{{CAPTURED_AT}}</dd>
+        <dt>Video</dt><dd><a href="{{VIDEO_URL}}">{{VIDEO_URL}}</a></dd>
+        <dt>Scene manifest</dt><dd><a href="{{MANIFEST_URL}}">{{MANIFEST_URL}}</a></dd>
+      </dl>
+    </details>
+  </main>
+</body>
+</html>
