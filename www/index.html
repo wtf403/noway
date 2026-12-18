@@ -13,7 +13,7 @@
   <link rel="canonical" href="{{BASE_URL}}/">
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="assets/noway-typography.css">
-  <link rel="stylesheet" href="assets/landing.css?v=25">
+  <link rel="stylesheet" href="assets/landing.css?v=26">
   <link id="display-font" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600&amp;display=swap">
   <script defer src="assets/landing.js?v=24"></script>
   <title>Noway — Take the place with you.</title>
@@ -40,18 +40,16 @@
               <img class="plane near" src="assets/lakeside-near.png" width="540" height="960" alt="">
               <video class="plane water" preload="none" playsinline muted disablepictureinpicture tabindex="-1" aria-hidden="true" poster="assets/scene-skyline-reflection.jpg"></video>
             </div>
-            <button class="liquid-glass stop-button" type="button" data-label="pauseVideo" aria-label="Pause video">
-              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.6"/><rect x="13.5" y="5" width="4" height="14" rx="1.6"/></svg>
-              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2c0 .9 1 1.5 1.8 1L20 13c.8-.5.8-1.6 0-2.1L9.8 4.4c-.8-.5-1.8 0-1.8 1Z"/></svg>
-              <span class="glass-sheen" aria-hidden="true"></span>
-            </button>
-            <div class="play-indicator" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+            <div class="playback-controls">
+              <button class="playback-button mute-button" type="button" aria-label="Mute video">
+                <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              </button>
+              <button class="playback-button stop-button" type="button" data-label="pauseVideo" aria-label="Pause video">
+                <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.6"/><rect x="13.5" y="5" width="4" height="14" rx="1.6"/></svg>
+                <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4v13.2c0 .9 1 1.5 1.8 1L20 13c.8-.5.8-1.6 0-2.1L9.8 4.4c-.8-.5-1.8 0-1.8 1Z"/></svg>
+              </button>
             </div>
-            <button class="glass-button mute-button" type="button" aria-label="Mute video">
-              <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="m16 9 5 6m0-6-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            </button>
             <div class="scene-caption">Take the place with you.</div>
             <div class="island" aria-hidden="true"></div>
             <div class="home-bar" aria-hidden="true"></div>
