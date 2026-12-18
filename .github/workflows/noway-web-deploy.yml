@@ -22,9 +22,15 @@ jobs:
     timeout-minutes: 15
     environment: production
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Checkout only the public website at the release commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q
+          git -c protocol.version=2 fetch --depth=1 --no-tags --no-recurse-submodules             "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git sparse-checkout set --no-cone /www/
+          git -c submodule.recurse=false checkout --detach FETCH_HEAD
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
 
       - name: Prepare tracked public website files
         shell: bash
