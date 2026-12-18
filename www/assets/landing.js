@@ -11,13 +11,12 @@
   const video = scene.querySelector('video');
   const pauseButton = scene.querySelector('.stop-button');
   const muteButton = scene.querySelector('.mute-button');
-  const layers = [...document.querySelectorAll('.backdrop-layer')];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const scenes = [
-    { src: 'assets/skyline-reflection.mp4', still: 'assets/scene-skyline-reflection.jpg', backdrop: 'assets/lakeside-panorama.webp', accent: '#8bc9c4' },
-    { src: 'assets/lakeside-park.mp4', still: 'assets/scene-lakeside-park.jpg', backdrop: 'assets/scene-lakeside-park.jpg', accent: '#9fd07a' },
-    { src: 'assets/glass-tower.mp4', still: 'assets/scene-glass-tower.jpg', backdrop: 'assets/scene-glass-tower.jpg', accent: '#a9bdf2' },
-    { src: 'assets/warsaw-buildings.mp4', still: 'assets/scene-warsaw-buildings.jpg', backdrop: 'assets/scene-warsaw-buildings.jpg', accent: '#e6b48f' },
+    { src: 'assets/skyline-reflection.mp4', still: 'assets/scene-skyline-reflection.jpg' },
+    { src: 'assets/lakeside-park.mp4', still: 'assets/scene-lakeside-park.jpg' },
+    { src: 'assets/glass-tower.mp4', still: 'assets/scene-glass-tower.jpg' },
+    { src: 'assets/warsaw-buildings.mp4', still: 'assets/scene-warsaw-buildings.jpg' },
   ];
   const copy = {
     en: {
@@ -78,7 +77,6 @@
   }
   let muted = true;
   let current = -1;
-  let layerOn = 0;
   let motionRequest = 0;
   let frame = 0;
   let queued;
@@ -88,11 +86,6 @@
   let touch = null;
   let lastDrag = -1000;
   const unit = n => Math.min(1, Math.max(-1, n));
-
-  function hexToRgb(hex) {
-    const value = parseInt(hex.slice(1), 16);
-    return [value >> 16 & 255, value >> 8 & 255, value & 255].join(' ');
-  }
 
   function showScene(index) {
     const next = (index + scenes.length) % scenes.length;
@@ -107,15 +100,9 @@
     date.textContent = lang === 'ru' ? '18 декабря 2026' : 'December 18, 2026';
     caption.append(date);
     hideControls();
-    document.documentElement.style.setProperty('--accent', item.accent);
-    document.documentElement.style.setProperty('--accent-rgb', hexToRgb(item.accent));
-    document.querySelector('meta[name="theme-color"]').content = item.accent;
     video.poster = item.still;
     video.src = item.src;
     if (visible && !document.hidden && !paused && !reduce.matches) void syncWater();
-    layerOn = 1 - layerOn;
-    layers.forEach((layer, i) => layer.classList.toggle('is-on', i === layerOn));
-    layers[layerOn].style.backgroundImage = `url("${item.backdrop}")`;
   }
 
   video.addEventListener('ended', () => {
@@ -129,9 +116,6 @@
       frame = 0;
       const [sx, sy, following] = queued;
       scene.classList.toggle('is-following', following);
-      page.classList.toggle('is-following', following);
-      document.documentElement.style.setProperty('--backdrop-x', (sx * -24).toFixed(2) + 'px');
-      document.documentElement.style.setProperty('--backdrop-y', (sy * -12).toFixed(2) + 'px');
       for (const [name, value] of [
         ['--near-x', sx * 14], ['--near-y', sy * 7],
         ['--far-x', sx * 3], ['--far-y', sy * 2],

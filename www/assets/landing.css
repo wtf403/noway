@@ -10,8 +10,6 @@
   --accent-rgb: 139 201 196;
   --family: Manrope, system-ui, sans-serif;
   --display: 'Cormorant Garamond', Georgia, serif;
-  --backdrop-x: 0px;
-  --backdrop-y: 0px;
 }
 
 * { box-sizing: border-box; }
@@ -34,26 +32,13 @@ body {
 
 .backdrop {
   position: fixed;
-  inset: 0;
+  /* Keep the existing photo crop without any parallax or animated scaling. */
+  inset: -7.68%;
   z-index: 0;
-  overflow: hidden;
   pointer-events: none;
-  background: var(--lake);
-}
-.backdrop-layer {
-  position: absolute;
-  inset: -6%;
   background: var(--lake) url(lakeside-panorama.webp) center 49% / cover no-repeat;
-  transform: translate3d(var(--backdrop-x), var(--backdrop-y), 0) scale(1.03);
-  opacity: 0;
-  filter: blur(26px) saturate(1.05);
-  transition:
-    opacity 1100ms cubic-bezier(.4, 0, .2, 1),
-    filter 1100ms cubic-bezier(.4, 0, .2, 1),
-    transform 185ms cubic-bezier(.20,.74,.35,1);
+  filter: saturate(1.05);
 }
-.backdrop-layer.is-on { opacity: 1; filter: blur(0) saturate(1.05); }
-.is-following .backdrop-layer { transition-duration: 1100ms, 1100ms, 90ms; }
 
 .page {
   position: relative;
@@ -432,10 +417,6 @@ html.is-zoomed .page, html.is-zoomed .screen { touch-action: auto; }
     --edge: clamp(8px, 1.8vh, 22px);
     padding-block: max(var(--edge), env(safe-area-inset-top)) max(var(--edge), env(safe-area-inset-bottom));
   }
-  .backdrop-layer {
-    background-image: url(lakeside-poster.jpg);
-    background-position: center;
-  }
   .page::before {
     background: linear-gradient(180deg, rgb(8 29 35 / 82%), rgb(8 27 30 / 61%) 30%, rgb(11 38 42 / 30%) 61%, rgb(7 25 31 / 95%));
   }
@@ -527,52 +508,5 @@ html.is-zoomed .page, html.is-zoomed .screen { touch-action: auto; }
   .demo { --phone-width: min(35vw, 42vh); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .backdrop-layer, .far, .near, .water { transition: none !important; }
-}
-
-
-/* Rendered 3D charms share one small atlas. The hit area is independent of the
-   silhouette, and the transparent stage never consumes the phone or page. */
-.hero-charms {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-}
-.hero-charm {
-  position: absolute;
-  inline-size: var(--hit, 44px);
-  block-size: var(--hit, 44px);
-  display: grid;
-  place-items: center;
-  transform: translate(-50%, -50%);
-  border: 0;
-  background: none;
-  padding: 0;
-  color: inherit;
-  pointer-events: auto;
-  cursor: pointer;
-  border-radius: 12px;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: pinch-zoom;
-}
-.is-zoomed .hero-charm { touch-action: auto; }
-.hero-charm-art {
-  inline-size: var(--art, 36px);
-  block-size: var(--art, 36px);
-  background: url(objects-pocket-stills.webp?v=charms1) var(--atlas-x) var(--atlas-y) / 400% 600% no-repeat;
-  pointer-events: none;
-  filter: drop-shadow(1px 3px 3px #030b16aa);
-  transition: filter 160ms ease;
-}
-.hero-charm[aria-pressed="true"] .hero-charm-art { background-position: var(--atlas-x) var(--atlas-open); }
-.hero-charm:hover .hero-charm-art, .hero-charm:focus-visible .hero-charm-art, .hero-charm[data-feedback] .hero-charm-art {
-  filter: brightness(1.15) drop-shadow(1px 3px 3px #030b16bc);
-}
-.hero-charm[data-flight] { z-index: 1; }
-.hero-charm[data-flash] .hero-charm-art {
-  filter: brightness(1.62) drop-shadow(0 0 4px #e7f8eeaa);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-charm-art { transition: none; }
+  .far, .near, .water { transition: none !important; }
 }
