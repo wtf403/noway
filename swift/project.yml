@@ -1,0 +1,137 @@
+# XcodeGen project definition.
+#
+# Regenerate the Xcode project after changing this file or adding source files:
+#
+#     xcodegen generate
+#
+# The SwiftUI app lives in Sources/ParallaxApp and is compiled directly by the app
+# target. ParallaxKit comes from the local Swift package at the repository root, so
+# there is exactly one implementation of the core library shared by SwiftPM, the
+# app, and the command line tools.
+
+name: Parallax
+
+options:
+  bundleIdPrefix: com.wtf403.noway
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+packages:
+  parallax:
+    path: .
+
+targets:
+  Parallax:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/ParallaxApp
+      - path: App/Assets.xcassets
+        buildPhase: resources
+      - path: App/HomeScreenIcons
+        buildPhase: resources
+      - path: App/NowayIcon/waymark-light.png
+        buildPhase: resources
+      - path: App/NowayIcon/waymark-dark.png
+        buildPhase: resources
+      - path: App/NowayIcon/waymark.png
+        buildPhase: resources
+      - path: App/WelcomeInk.pdf
+        buildPhase: resources
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: App/NowayGlobe
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: parallax
+        product: ParallaxKit
+      - target: ParallaxWidget
+        embed: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Noway
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wtf403.noway
+            CFBundleURLSchemes: [noway]
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "24"
+        NowayAPIBaseURL: "https://noway.video"
+        NSLocalNetworkUsageDescription: Noway connects to your local video preparation server to upload short clips and download parallax scenes.
+        NSLocationWhenInUseUsageDescription: Noway uses your location to show where you are on the map and to center it on the place you are marking.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UILaunchScreen: {}
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconFiles: [NowayIcon60]
+        CFBundleIcons~ipad:
+          CFBundlePrimaryIcon:
+            CFBundleIconFiles: [NowayIcon60, NowayIcon76, NowayIcon83.5]
+        NSCameraUsageDescription: Noway uses the rear camera to record memories and, if you enable head tracking, the front camera to adapt parallax playback to your viewpoint on this device.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+          CODE_SIGN_IDENTITY: Apple Development
+          CODE_SIGN_ENTITLEMENTS: App/Noway.entitlements
+          CODE_SIGN_STYLE: Automatic
+          DEVELOPMENT_TEAM: 3H3FXM3VSF
+          PRODUCT_BUNDLE_IDENTIFIER: com.wtf403.noway
+          PRODUCT_NAME: Parallax
+          ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+          SWIFT_VERSION: "6.0"
+          TARGETED_DEVICE_FAMILY: "1,2"
+          GENERATE_INFOPLIST_FILE: NO
+          ENABLE_USER_SCRIPT_SANDBOXING: YES
+          SWIFT_EMIT_LOC_STRINGS: YES
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG $(NOWAY_INTERNAL_PREVIEW_CONDITION)"
+        Release:
+          NOWAY_RELEASE_ENTITLEMENTS: App/Noway.entitlements
+          CODE_SIGN_ENTITLEMENTS: "$(NOWAY_RELEASE_ENTITLEMENTS)"
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(NOWAY_PUSH_CONDITION)"
+
+  ParallaxWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/ParallaxWidget
+        excludes: [Info.plist]
+    dependencies:
+      - package: parallax
+        product: ParallaxKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Sources/ParallaxWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Memories
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "24"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 3H3FXM3VSF
+        PRODUCT_BUNDLE_IDENTIFIER: com.wtf403.noway.widget
+        PRODUCT_NAME: ParallaxWidget
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+
+schemes:
+  Parallax:
+    build:
+      targets:
+        Parallax: all

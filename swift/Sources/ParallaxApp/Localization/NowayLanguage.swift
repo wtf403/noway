@@ -1,0 +1,471 @@
+import Foundation
+import Observation
+
+/// Languages the app ships with, plus the persistent choice made in Settings.
+///
+/// English is the source language: every `Text("…")` literal in the codebase is
+/// the English string and also the lookup key of the translation table. The
+/// table is loaded from the `NowayStrings` resource in the bundle, so a new
+/// language is one dictionary in `App/Localization/NowayStrings.swift`.
+enum NowayLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case english = "en"
+    case russian = "ru"
+
+    static let preferenceKey = "noway.language"
+
+    var id: String { rawValue }
+
+    /// Name of the language written in that language, so the picker is
+    /// readable even when the current language is one you do not speak.
+    var nativeName: String {
+        switch self {
+        case .system: return Self.localized("System")
+        case .english: return "English"
+        case .russian: return "Русский"
+        }
+    }
+
+    /// The language currently in effect, resolving `.system` against the
+    /// device's preferred languages.
+    static var current: NowayLanguage {
+        resolvedFromDefaults()
+    }
+
+    /// The stored choice resolved against the device language, without
+    /// consulting the observable store.
+    static func resolvedFromDefaults() -> NowayLanguage {
+        let stored = UserDefaults.standard.string(forKey: preferenceKey) ?? ""
+        let choice = NowayLanguage(rawValue: stored) ?? .system
+        guard choice == .system else { return choice }
+        let preferred = Locale.preferredLanguages.first ?? "en"
+        return preferred.lowercased().hasPrefix("ru") ? .russian : .english
+    }
+
+    /// Languages the app actually has text for.
+    static var available: [NowayLanguage] { NowayStrings.available }
+
+    static func localized(_ key: String) -> String {
+        NowayStrings.localized(key)
+    }
+}
+
+/// Observable source of the language in effect.
+///
+/// `NowayStrings.localized` reads `language` while a view body is evaluated, so
+/// SwiftUI records the dependency and redraws every view that shows translated
+/// text when the setting changes. The value is written only from the root
+/// localization modifier on the main actor; other threads only read it.
+@Observable
+final class NowayLanguageStore: @unchecked Sendable {
+    static let shared = NowayLanguageStore()
+
+    var language: NowayLanguage = NowayLanguage.resolvedFromDefaults()
+}
+
+/// The translation table: English source strings mapped to their Russian text.
+enum NowayStrings {
+    static let translations: [NowayLanguage: [String: String]] = [
+        .russian: russian
+    ]
+
+    static var available: [NowayLanguage] {
+        [.english] + translations.keys.sorted { $0.rawValue < $1.rawValue }
+    }
+
+    static func localized(_ key: String) -> String {
+        localized(key, language: NowayLanguageStore.shared.language)
+    }
+
+    /// Looks a string up in a specific language, for text built outside the
+    /// view tree such as a scheduled notification.
+    static func localized(_ key: String, language: NowayLanguage) -> String {
+        translations[language]?[key] ?? key
+    }
+
+    // MARK: Russian
+
+    private static let russian: [String: String] = [
+        "Memory ready notifications": "Уведомления о готовности видео",
+        "Updating notifications…": "Обновляем настройки уведомлений…",
+        "Push setup hasn’t been confirmed. Try again when connected.": "Не удалось подтвердить настройку уведомлений. Подключитесь к сети и попробуйте снова.",
+        "Allow notifications in iPhone Settings first.": "Сначала разрешите уведомления в настройках iPhone.",
+        "Turn off notifications": "Выключить уведомления",
+        "Turn on notifications": "Включить уведомления",
+        "Use Sign in with Apple to open Noway. Existing guest clips and public profiles stay separate from your account.": "Чтобы открыть Noway, войдите с Apple. Гостевые видео и публичные профили останутся отдельно от аккаунта.",
+        "Noway uses an Apple-provided identifier to recognize your account. We do not request your name or email. A session is kept in this device’s Keychain; the account service stores your identifier and the authorization needed to revoke access.": "Noway использует идентификатор от Apple, не запрашивая имя или почту. Сеанс хранится в Связке ключей устройства; сервер хранит идентификатор и данные авторизации для отзыва доступа.",
+        "Record your first memory": "Снимите первое воспоминание",
+        "No memories here yet": "Пока нет воспоминаний",
+        "Your clip is saved": "Видео сохранено",
+        "Choose where you filmed it when you’re ready to prepare it.": "Когда будете готовы к обработке, укажите, где снимали.",
+        "Find a view you want to keep. Hold your phone still and film it for a few seconds.": "Выберите вид, который хочется сохранить. Держите телефон неподвижно и снимайте несколько секунд.",
+        "Choose a place": "Выбрать место",
+        "Not now": "Не сейчас",
+        "Back to welcome": "На экран приветствия",
+        "Signing in…": "Выполняется вход…",
+        "Sign-in is unavailable right now.": "Вход сейчас недоступен.",
+        "Can’t verify your account right now.": "Сейчас не удаётся проверить ваш аккаунт.",
+        "Apple sign-in didn’t finish. Try again.": "Не удалось войти с Apple. Попробуйте ещё раз.",
+        "Signed in with Apple": "Вы вошли с Apple",
+        "Checking your account…": "Проверяем ваш аккаунт…",
+        "Reconnect to open your private videos.": "Подключитесь к сети, чтобы открыть личные видео.",
+        "Retry connection": "Повторить подключение",
+        "Sign out and sign in again to open your private videos.": "Выйдите и войдите снова, чтобы открыть личные видео.",
+        "Delete account": "Удалить аккаунт",
+        "Delete your Noway account?": "Удалить ваш аккаунт Noway?",
+        "This removes your Apple-linked Noway account and signs out all devices. Guest clips on this phone are not linked to the account.": "Аккаунт Noway, связанный с Apple, и все его сеансы будут удалены. Гостевые клипы на этом телефоне с аккаунтом не связаны.",
+        "Couldn’t complete the account change. Check your connection and sign in again if needed.": "Не удалось выполнить действие. Проверьте соединение и при необходимости войдите снова.",
+        "Use the gallery as a guest. Where available, you can optionally sign in with Apple. Signing in does not link guest clips or public profiles to an account.": "Пользуйтесь галереей без входа. Если эта возможность доступна, можно войти с Apple. Вход не связывает гостевые клипы или публичные профили с аккаунтом.",
+        "Guest mode does not create an account. If you choose Apple sign-in, Noway uses an Apple-provided identifier to recognize your account. We do not request your name or email. A session is kept in this device’s Keychain; the account service stores your identifier and the authorization needed to revoke access.": "Гостевой режим не создает аккаунт. При входе с Apple Noway использует идентификатор от Apple, не запрашивая имя или почту. Сеанс хранится в Связке ключей устройства; сервер хранит идентификатор и данные авторизации для отзыва доступа.",
+        "To delete an Apple-linked Noway account, open Preferences and choose Delete account. This revokes Apple authorization and removes the account and its sessions. Guest clips are separate; deleting an account does not delete the gallery on your phone.": "Чтобы удалить аккаунт Noway, связанный с Apple, откройте Настройки и выберите «Удалить аккаунт». Авторизация Apple будет отозвана, а аккаунт и его сеансы удалены. Гостевые клипы хранятся отдельно, поэтому галерея на телефоне останется.",
+        "System": "Как в системе",
+        "Done": "Готово",
+        "Cancel": "Отмена",
+        "OK": "ОК",
+        "Save": "Сохранить",
+        "Reset": "Сбросить",
+        "Check": "Проверить",
+        "Create": "Создать",
+        "Rename": "Переименовать",
+        "Delete": "Удалить",
+        "Retry": "Повторить",
+        "All": "Все",
+        "Language": "Язык",
+        "Appearance": "Оформление",
+        "Light": "Светлое",
+        "Dark": "Тёмное",
+        "English": "Английский",
+        "Russian": "Русский",
+        "legacy": "старое",
+        "Gallery": "Галерея",
+        "Map": "Карта",
+        "Everyone": "Все",
+        "Map videos": "Видео на карте",
+        "Stack": "Стопка",
+        "Feed": "Лента",
+        "Liked": "Избранное",
+        "Profile": "Профиль",
+        "Preferences": "Настройки",
+        "Places visited": "Посещённые места",
+        "Explore places": "К местам",
+        "Show globe": "Показать глобус",
+        "Zoom in": "Приблизить",
+        "Back to globe": "Назад к глобусу",
+        "Places you visit will appear here as you add memories.": "Места, где вы побываете, появятся здесь вместе с новыми воспоминаниями.",
+        "One memory": "Одно воспоминание",
+        "%d memories": "%d воспоминаний",
+        "%@, %d memories": "%@, %d воспоминаний",
+        "Zoom to %@": "Приблизить к «%@»",
+        "Zooms to this place": "Приближает карту к этому месту",
+        "Saved": "Избранное",
+        "Settings": "Настройки",
+        "Search": "Поиск",
+        "Close search": "Закрыть поиск",
+        "All videos": "Все видео",
+        "Search videos, dates or titles": "Поиск видео, дат или заголовков",
+        "No videos": "Нет видео",
+        "Memories": "Воспоминания",
+        "Top memories": "Лучшие воспоминания",
+        "Best memories": "Лучшие воспоминания",
+        "First memory": "Первое воспоминание",
+        "Last memory": "Последнее воспоминание",
+        "No favorites yet": "В избранном пока пусто",
+        "Favorites": "Избранное",
+        "On this day": "В этот день",
+        "One year ago": "Год назад",
+        "%d years ago": "%d лет назад",
+        "On this day, one year ago: %@": "В этот день год назад: %@",
+        "On this day, %d years ago: %@": "В этот день %d лет назад: %@",
+        "Opens the memory": "Открывает воспоминание",
+        "Opens memory": "Открывает воспоминание",
+        "Open camera": "Открыть камеру",
+        "Record a clip. Command-R also opens the camera.": "Запишите клип. Command-R тоже открывает камеру.",
+        "Or pull left firmly on the last card and release": "Или сильно потяните последнюю карточку влево и отпустите",
+        "Command-%@ opens %@ with an external keyboard.": "Command-%@ открывает «%@» с внешней клавиатурой.",
+        "Remove from favorites": "Убрать из избранного",
+        "Add to favorites": "Добавить в избранное",
+        "Back to gallery": "Назад в галерею",
+        "Share video": "Поделиться видео",
+        "Share": "Поделиться",
+        "From the community": "От сообщества",
+        "Search results": "Результаты поиска",
+        "No stories yet": "Историй пока нет",
+        "Your own memories will appear here.": "Здесь появятся ваши воспоминания.",
+        "Your story": "Ваша история",
+        "Your clip is ready": "Ваш клип готов",
+        "Processing finished. You can share the video now or find it in your gallery.":
+            "Обработка завершена. Можно поделиться видео сейчас или найти его в галерее.",
+        "Keep in gallery": "Оставить в галерее",
+        "Change location": "Изменить локацию",
+        "Turn off auto scroll": "Выключить автоскролл",
+        "Turn on auto scroll": "Включить автоскролл",
+        "Video actions": "Действия с видео",
+        "Tap the map to choose a new place.": "Коснитесь карты, чтобы выбрать новое место.",
+        "Move the map to choose a new place.": "Двигайте карту, чтобы выбрать новое место.",
+        "Move the map": "Двигайте карту",
+        "Mock scene": "Демонстрационная сцена",
+        "Scene %@": "Сцена %@",
+        "Mock scene from the local sample server": "Демонстрационная сцена с локального тестового сервера",
+        "Pause video": "Пауза",
+        "Effects": "Эффекты",
+        "Show video controls": "Показать кнопки управления видео",
+        "Play video": "Воспроизвести",
+        "Mute video": "Выключить звук",
+        "Unmute video": "Включить звук",
+        "Parallax unavailable": "Параллакс недоступен",
+        "Preparing your clip": "Клип готовится",
+        "Where was this?": "Где это снято?",
+        "My Location": "Моя геопозиция",
+        "Allow location access in Settings to use My Location.": "Разрешите доступ к геолокации в настройках, чтобы использовать «Мою геопозицию».",
+        "Tap the map": "Коснитесь карты",
+        "Selected place": "Выбранное место",
+        "Finding the place…": "Ищем место…",
+        "Choose where you recorded this clip.": "Выберите место, где снят клип.",
+        "Move the map to choose where you recorded this clip.": "Двигайте карту, чтобы выбрать место съёмки клипа.",
+        "Couldn't find a place here. Try another spot.": "Здесь не удалось определить место. Попробуйте другую точку.",
+        "Pick another place": "Выбрать другое место",
+        "Send to processing": "Отправить в обработку",
+        "Save place": "Сохранить место",
+        "Queuing…": "Отправляем…",
+        "Could not send the clip.": "Не удалось отправить клип.",
+        "The clip is in the preparation queue. Progress is in Prepared clips.": "Клип в очереди обработки. Прогресс виден в «Готовых клипах».",
+        "The clip is in the preparation queue. Progress appears in the gallery.": "Клип в очереди обработки. Прогресс появится в галерее.",
+        "The place is saved with the clip.": "Место сохранено вместе с клипом.",
+        "Clip preparation is off: the clip is kept on this iPhone and not uploaded.": "Подготовка клипов выключена: клип остаётся на этом iPhone и не загружается.",
+        "Clip saved on this iPhone": "Клип сохранён на этом iPhone",
+        "Noway is uploading it to the preparation service. It joins the gallery when the job finishes; progress is in the button at the top right.": "Noway загружает клип в сервис обработки. Он появится в галерее, когда задание завершится; прогресс виден в кнопке справа сверху.",
+        "The clip is kept on this iPhone. Turn on clip preparation in Settings to upload it and download a parallax scene.": "Клип остаётся на этом iPhone. Включите подготовку клипов в настройках, чтобы загрузить его и получить параллакс-сцену.",
+        "Share raw clip": "Поделиться исходным клипом",
+        "Clip preparation is off": "Подготовка клипов выключена",
+        "Saved clips stay on this iPhone. Enable clip preparation in Settings to upload them and download scenes.": "Сохранённые клипы остаются на этом iPhone. Включите подготовку клипов в настройках, чтобы загружать их и скачивать сцены.",
+        "Refreshing scenes": "Обновление сцен",
+        "Pull to sync": "Потяните для синхронизации",
+        "Syncing": "Синхронизация",
+        "Uploading clip": "Загрузка видео",
+        "No clips yet": "Клипов пока нет",
+        "Recorded clips appear here while they are prepared.": "Записанные клипы появятся здесь, пока они готовятся.",
+        "Prepared clips": "Готовые клипы",
+        "Starting a Colab worker": "Запуск обработчика Colab",
+        "Waiting in queue": "Ожидание в очереди",
+        "Creating parallax": "Создание параллакса",
+        "Transferring the result": "Передача результата",
+        "Downloading your clip": "Загрузка готового клипа",
+        "Download interrupted": "Загрузка прервана",
+        "Connection interrupted": "Соединение прервано",
+        "Status unavailable": "Статус недоступен",
+        "Preparing clip": "Подготовка клипа",
+        "Fetching your data": "Загружаем ваши данные",
+        "Videos are processed on the server": "Видео обрабатываются на сервере",
+        "Your clips are prepared remotely, then downloaded to this iPhone.": "Клипы готовятся на сервере, а затем скачиваются на этот iPhone.",
+        "Preparation failed": "Не удалось подготовить",
+        "View processing jobs": "Открыть задания обработки",
+        "Clip preparation off": "Подготовка клипов выключена",
+        "Clip preparation failed": "Не удалось подготовить клип",
+        "Shows sync, processing jobs and retries": "Показывает синхронизацию, обработку и повторные попытки",
+        "Shows processing jobs and retries": "Показывает задания обработки и повторяет их",
+        "Enable clip preparation in Settings to upload and download scenes": "Включите подготовку клипов в настройках, чтобы загружать и скачивать сцены",
+        "%d percent": "%d процентов",
+        "Queued": "В очереди",
+        "Processing": "Обработка",
+        "Running": "В работе",
+        "Failed": "Ошибка",
+        "Cancelled": "Отменено",
+        "Ready": "Готово",
+        "Preparing": "Подготовка",
+        "Opens the prepared clip": "Открывает готовый клип",
+        "Close": "Закрыть",
+        "Discard": "Удалить",
+        "Discard clip?": "Удалить клип?",
+        "You sure you want to retake the video?": "Точно переснять видео?",
+        "You sure you want to exit?": "Точно выйти?",
+        "Exit": "Выйти",
+        "The recorded clip will be discarded.": "Записанный клип будет удалён.",
+        "Keep editing": "Продолжить редактирование",
+        "Hold to play, tap to open": "Удерживайте для воспроизведения, коснитесь, чтобы открыть",
+        "The recorded clip will not be saved.": "Записанный клип не будет сохранён.",
+        "Capture": "Съёмка",
+        "Haptics": "Тактильный отклик",
+        "Start muted": "Старт без звука",
+        "AR playback": "AR-воспроизведение",
+        "Playback": "Воспроизведение",
+        "Head-tracked parallax": "Параллакс при движении головы",
+        "Sets the default for new feed sessions.": "Задаёт настройку для следующего открытия ленты.",
+        "When you open the feed, use the front camera to shift the view as you move your head.": "При открытии ленты фронтальная камера будет следить за движением головы, чтобы менять ракурс.",
+        "Camera access is off. Head-tracked parallax needs camera access.": "Доступ к камере выключен. Он нужен для параллакса при движении головы.",
+        "Unavailable": "Недоступно",
+        "Camera parallax unavailable": "Параллакс с камерой недоступен",
+        "Camera access is restricted on this device.": "На этом устройстве доступ к камере ограничен.",
+        "Show a spatial video": "Открыть пространственное видео",
+        "Camera parallax": "Параллакс с камерой",
+        "On": "Вкл.",
+        "Off": "Выкл.",
+        "Turn camera parallax on or off for this feed.": "Включите или выключите параллакс с камерой для этой ленты.",
+        "This video has no spatial data.": "У этого видео нет пространственных данных.",
+        "Front-camera head tracking is unavailable on this device.": "На этом устройстве недоступно отслеживание головы фронтальной камерой.",
+        "Allow camera access in Settings to use head tracking.": "Разрешите доступ к камере в настройках для отслеживания головы.",
+        "Camera access needed": "Нужен доступ к камере",
+        "Head tracking": "Отслеживание головы",
+        "Parallax strength": "Сила параллакса",
+        "Uses the front camera while viewing.": "Во время просмотра используется фронтальная камера.",
+        "Library": "Библиотека",
+        "Clear favorites": "Очистить избранное",
+        "Captured clips are never deleted from here.": "Записанные клипы здесь никогда не удаляются.",
+        "Processing service": "Сервис обработки",
+        "Use preparation server": "Использовать сервер подготовки",
+        "Off by default. Clips are uploaded only when this is on.": "По умолчанию выключено. Клипы загружаются только когда это включено.",
+        "Service URL": "Адрес сервиса",
+        "Enter a full http or https URL to check the service.": "Введите полный адрес http или https, чтобы проверить сервис.",
+        "Uploads are processed in mock mode; finished scenes are sample output, not your clip.": "Загрузки обрабатываются в демонстрационном режиме; готовые сцены — это пример, а не ваш клип.",
+        "Permissions": "Доступы",
+        "Camera": "Камера",
+        "Camera access": "Доступ к камере",
+        "Location": "Геолокация",
+        "Location access": "Доступ к геолокации",
+        "Open Settings": "Открыть настройки",
+        "Request access": "Запросить доступ",
+        "Diagnostics": "Диагностика",
+        "Lifecycle log": "Журнал жизненного цикла",
+        "Developer settings": "Настройки разработчика",
+        "Triple-tap to open developer settings": "Трижды коснитесь, чтобы открыть настройки разработчика",
+        "Avatar": "Аватар",
+        "Edit avatar": "Изменить аватар",
+        "Custom avatar": "Свой аватар",
+        "Create your profile": "Создайте профиль",
+        "Pick an icon or a photo, then enter a name, a username and a tag.": "Выберите иконку или фото, затем введите имя, имя пользователя и тег.",
+        "Your name": "Ваше имя",
+        "Name": "Имя",
+        "Username": "Имя пользователя",
+        "tag": "тег",
+        "Tag": "Тег",
+        "No tag yet": "Тег пока не выбран",
+        "Shown in Settings and on your clips.": "Показывается в настройках и на ваших клипах.",
+        "Letters, numbers, dots and underscores.": "Буквы, цифры, точки и подчёркивания.",
+        "At least %d characters.": "Минимум символов: %d.",
+        "Only lowercase letters, numbers, dots and underscores.": "Только строчные буквы, цифры, точки и подчёркивания.",
+        "That tag is already taken. Try another.": "Этот тег уже занят. Попробуйте другой.",
+        "Couldn't check the tag. It will be verified when you continue.": "Не удалось проверить тег. Он будет проверен при продолжении.",
+        "Saving…": "Сохранение…",
+        "Available": "Свободно",
+        "Background": "Фон",
+        "Background color": "Цвет фона",
+        "Continue": "Продолжить",
+        "Choose an emoji or a photo.": "Выберите эмодзи или фото.",
+        "Choose an emoji or a photo from your library.": "Выберите эмодзи или фото из галереи.",
+        "Emoji": "Эмодзи",
+        "Icon": "Иконка",
+        "Choose icon": "Выбрать иконку",
+        "Browse all categories": "Все категории",
+        "Search icons": "Поиск иконок",
+        "No icons found": "Иконки не найдены",
+        "Try another search.": "Попробуйте другой запрос.",
+        "Travel": "Путешествия",
+        "Nature": "Природа",
+        "Places": "Места",
+        "People": "Люди",
+        "Moments": "Моменты",
+        "Photo": "Фото",
+        "Choose from library": "Выбрать из галереи",
+        "Remove photo": "Удалить фото",
+        "Could not load that photo.": "Не удалось загрузить это фото.",
+        "Your avatar appears as the author of your clips on the map.": "Ваш аватар показывается как автор ваших клипов на карте.",
+        "Recorded by you": "Снято вами",
+        "Recorded by %@": "Снято: %@",
+        "you": "вы",
+        "You": "Вы",
+        "Sign out": "Выйти",
+        "Not checked": "Не проверено",
+        "Checking…": "Проверка…",
+        "Online · %@ mode": "В сети · режим %@",
+        "Offline · %@": "Не в сети · %@",
+        "Allowed": "Разрешено",
+        "Denied": "Запрещено",
+        "Restricted": "Ограничено",
+        "Not asked": "Не запрошено",
+        "Unknown": "Неизвестно",
+        "Enter a full http or https URL, for example http://192.168.1.89:8000.": "Введите полный адрес http или https, например http://192.168.1.89:8000.",
+        "Clear all favorites?": "Очистить всё избранное?",
+        "Saved clips stay in the gallery; only the favorite marks are removed.": "Сохранённые клипы остаются в галерее; удаляются только отметки избранного.",
+        "Preview account. Apple sign-in is not connected yet.": "Гостевой аккаунт. Вход через Apple пока не подключён.",
+        "Continue with Apple": "Продолжить с Apple",
+        "Opens the gallery preview. Apple sign-in is not connected in this build.": "Открывает предпросмотр галереи. Вход через Apple в этой сборке не подключён.",
+        "By continuing, you agree to our": "Продолжая, вы принимаете наши",
+        "and acknowledge our": "и подтверждаете нашу",
+        "Loading Noway": "Загрузка Noway",
+        "Terms": "Условия",
+        "Privacy": "Конфиденциальность",
+        "Terms of Service": "Условия использования",
+        "Privacy Policy": "Политика конфиденциальности",
+        "No scenes": "Нет сцен",
+        "%d scenes": "Сцен: %d",
+        "Actions for %@": "Действия для «%@»",
+        "Scene key or video URL": "Ключ сцены или URL видео",
+        "Add scene to %@": "Добавить сцену в «%@»",
+        "Remove %@ from %@": "Убрать «%@» из «%@»",
+        "Could not save": "Не удалось сохранить",
+        "Captured clips, downloaded scenes, favorites, and preferences are stored on your device. Noway does not create an account in this preview.": "Снятые клипы, скачанные сцены, избранное и настройки хранятся на вашем устройстве. Noway не создаёт учётную запись в этом предварительном просмотре.",
+        "In this preview you can clear favorites, but there is no in-app action that deletes captured clips or downloaded scenes; removing the app clears its local data. Jobs kept by a preparation server are controlled by that server's operator.": "В этом предварительном просмотре можно очистить избранное, но удалить снятые клипы или скачанные сцены из приложения нельзя; данные стираются при удалении приложения. Задания на сервере подготовки контролирует его оператор.",
+        "Command-, opens Preferences with an external keyboard.": "Command-, открывает настройки при подключённой внешней клавиатуре.",
+        "The clip could not be moved into the library.": "Не удалось переместить клип в библиотеку.",
+        "Close camera": "Закрыть камеру",
+        "Keep holding · %ds": "Продолжайте удерживать · %d с",
+        "Release to finish": "Отпустите, чтобы закончить",
+        "Turn flash off": "Выключить вспышку",
+        "Turn flash on": "Включить вспышку",
+        "Stop recording": "Остановить запись",
+        "Hold for 5 sec": "Удерживайте 5 секунд",
+        "Retake": "Переснять",
+        "Save clip": "Сохранить клип",
+        "Camera ready": "Камера готова",
+        "Camera access denied": "Нет доступа к камере",
+        "Camera unavailable": "Камера недоступна",
+        "Allow camera access to record a clip.": "Разрешите доступ к камере, чтобы записать клип.",
+        "Allow camera access in Settings to record a clip.": "Разрешите доступ к камере в настройках, чтобы записать клип.",
+        "Camera use is restricted on this device.": "Использование камеры ограничено на этом устройстве.",
+        "The camera is unavailable.": "Камера недоступна.",
+        "Try again": "Попробовать снова",
+        "Retry camera": "Повторить запуск камеры",
+        "The rules for using Noway and the memories you capture.": "Правила использования Noway и снятых вами воспоминаний.",
+        "What Noway stores on your device and what leaves it.": "Что Noway хранит на вашем устройстве, а что покидает его.",
+        "Last updated December 2026": "Обновлено в декабре 2026 г.",
+        "Using Noway": "Использование Noway",
+        "Noway is a camera and memory app for capturing short clips and turning them into spatial, parallax-style memories. This preview opens the gallery without creating an account. The Apple button is a preview entry only: it does not sign you in and no Apple account is used.": "Noway — приложение камеры и воспоминаний: оно снимает короткие клипы и превращает их в пространственные воспоминания с эффектом параллакса. В этом предпросмотре галерея открывается без создания аккаунта. Кнопка Apple служит только для входа в предпросмотр: она не выполняет вход, и аккаунт Apple не используется.",
+        "Your content": "Ваш контент",
+        "You keep ownership of the clips you capture. You give Noway permission to store and play those clips on your device and to upload them to the preparation server so they can be converted into a spatial memory.": "Снятые клипы остаются вашей собственностью. Вы разрешаете Noway хранить и воспроизводить эти клипы на вашем устройстве, а также загружать их на сервер подготовки, чтобы преобразовать в пространственное воспоминание.",
+        "Capture responsibly": "Снимайте ответственно",
+        "Only record people and places with permission. Do not use Noway to harass, surveil, or violate someone else's privacy or other rights.": "Снимайте людей и места только с их разрешения. Не используйте Noway для преследования, слежки или нарушения чужой приватности и других прав.",
+        "Preview features": "Возможности предпросмотра",
+        "Some preparation results come from sample content and are labeled as mock in the app; uploaded clips are not converted yet. Features may change or stop working, and the app is provided as is, without warranties.": "Некоторые результаты подготовки берутся из примеров и помечаются в приложении как демонстрационные; загруженные клипы пока не преобразуются. Возможности могут меняться или переставать работать, а приложение предоставляется как есть, без гарантий.",
+        "Acceptable use": "Допустимое использование",
+        "Do not use Noway for unlawful, harmful, or infringing activity, or try to disrupt the app or the servers it talks to.": "Не используйте Noway для противоправной, вредной деятельности или нарушения прав, а также не пытайтесь нарушить работу приложения или серверов, с которыми оно взаимодействует.",
+        "Apple services": "Сервисы Apple",
+        "Apple's own terms may apply to Apple-provided features and hardware.": "К возможностям и оборудованию Apple могут применяться собственные условия Apple.",
+        "Changes": "Изменения",
+        "These terms may be updated as the app changes. If you do not agree with an update, stop using the app.": "Эти условия могут обновляться вместе с приложением. Если вы не согласны с обновлением, прекратите использовать приложение.",
+        "Data on your device": "Данные на вашем устройстве",
+        "Noway uses the rear camera while you are recording a clip, and recordings are limited to five seconds. While you view a parallax scene, head tracking may use the front camera on your device; it can be turned off in Settings, and face images are not stored or sent anywhere. Noway does not record audio or request the microphone.": "Noway использует основную камеру во время записи клипа, и запись ограничена пятью секундами. При просмотре параллакс-сцены отслеживание головы может использовать фронтальную камеру; его можно отключить в настройках, а изображения лица не сохраняются и никуда не отправляются. Noway не записывает звук и не запрашивает микрофон.",
+        "Sharing": "Общий доступ",
+        "Noway does not write to your photo library. Clips stay inside the app until you share one through the system share sheet.": "Noway не записывает в фононтеку. Клипы остаются в приложении, пока вы не отправите их через системное меню «Поделиться».",
+        "Processing server": "Сервер обработки",
+        "When you save a clip, the clip file, its capture time, an optional city, and a random client identifier for that job are sent to the preparation server configured in the app so it can be converted into a spatial memory. The default server is for local development. Do not send private footage to a server you do not trust.": "При сохранении клипа на сервер подготовки, указанный в приложении, отправятся файл клипа, время съёмки, необязательный город и случайный идентификатор клиента для этого задания, чтобы преобразовать клип в пространственное воспоминание. Сервер по умолчанию предназначен для локальной разработки. Не отправляйте личные записи на сервер, которому не доверяете.",
+        "No tracking or sale": "Без отслеживания и продажи данных",
+        "Noway does not include advertising or third-party analytics in this preview, and it does not sell your data.": "В этом предпросмотре Noway не содержит рекламы и сторонней аналитики и не продаёт ваши данные.",
+        "Retention and deletion": "Хранение и удаление",
+        "Children": "Дети",
+        "Noway is not directed to children under 13.": "Noway не предназначен для детей младше 13 лет.",
+        "This policy may be updated as the app changes. The latest text is shown in this screen.": "Эта политика может обновляться вместе с приложением. Актуальный текст показан на этом экране.",
+
+        // Memory nudges
+        "Take a look": "Загляните",
+        "Open NoWay to revisit your memories.": "Откройте NoWay, чтобы вернуться к своим воспоминаниям.",
+        "Here's your memory: %@": "Вот ваше воспоминание: %@",
+        "A moment from %@ is waiting for you": "Вас ждёт момент из «%@»",
+        "Remember this? %@": "Помните это? %@",
+        "Your memory from %@ can play again": "Ваше воспоминание из «%@» может снова ожить",
+        "One more look at %@": "Ещё один взгляд на «%@»",
+        "Notifications": "Уведомления",
+        "Quiet": "Тихо",
+        "Memory nudges": "Напоминания о воспоминаниях",
+        "Permission": "Разрешение",
+        "After you leave the app, a nudge opens the memory it names.": "После выхода из приложения напоминание откроет названное воспоминание.",
+    ]
+}
