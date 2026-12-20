@@ -104,6 +104,8 @@ targets:
     sources:
       - path: Sources/ParallaxWidget
         excludes: [Info.plist]
+      - path: App/NowayIcon/waymark-light.png
+        buildPhase: resources
     dependencies:
       - package: parallax
         product: ParallaxKit

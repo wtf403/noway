@@ -17,18 +17,49 @@ struct MemoryWidgetView: View {
             if sample.bundledCoverURL != nil {
                 populatedMemory
             } else {
-                VStack(spacing: 8) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.title2)
-                    Text("NoWay")
-                        .font(.headline)
-                }
-                .foregroundStyle(.white)
-                .accessibilityElement(children: .combine)
-                .widgetURL(URL(string: "noway://"))
-                .containerBackground(for: .widget) { Color.black }
+                emptyState
             }
         }
+    }
+
+    /// Shown until the extension ships a cover: the way sign, then an
+    /// invitation to record the first memory. The whole tile opens the
+    /// recorder through `noway://camera`.
+    private var emptyState: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
+            NowayWaymark()
+                .frame(width: 40, height: 40)
+
+            Text("NoWay")
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.top, 6)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 5) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 11, weight: .bold))
+                Text("Shoot your first scene")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.white.opacity(0.16), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.5) }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("NoWay")
+        .accessibilityHint("Opens the camera to shoot your first scene")
+        .widgetURL(URL(string: "noway://camera"))
+        .containerBackground(for: .widget) { Color.black }
     }
 
     private var populatedMemory: some View {
@@ -98,6 +129,24 @@ struct MemoryWidgetView: View {
 
     private var accessibilityText: String {
         [sample.place, dateText].compactMap { $0 }.joined(separator: ". ")
+    }
+}
+
+/// The Noway way sign, shipped with the extension so the widget keeps the
+/// same artwork as the app header without depending on the app bundle.
+private struct NowayWaymark: View {
+    var body: some View {
+        Group {
+            if let image = UIImage(named: "waymark-light") {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "photo.stack")
+                    .font(.title2)
+                    .foregroundStyle(.white)
+            }
+        }
     }
 }
 
