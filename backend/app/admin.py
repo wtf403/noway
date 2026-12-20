@@ -11,11 +11,8 @@ the same sidebar next to them.
 
 from __future__ import annotations
 
-import html
 import secrets
-import sqlite3
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -25,119 +22,12 @@ from sqladmin.models import ModelViewMeta
 from sqlalchemy import MetaData, Table, create_engine
 from sqlalchemy.exc import NoSuchTableError
 from sqlalchemy.orm import declarative_base
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from .config import Settings
-
-
-def utc_text(value: float | None) -> str:
-    if value is None:
-        return "never"
-    return datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-
-
-def lease_state(expires_at: float, now: float) -> str:
-    return "expired" if expires_at <= now else "live"
-
-
-def runner_rows(path: Path) -> list[dict]:
-    """Current worker leases joined with their jobs; empty when the file or
-    tables do not exist yet."""
-    if not path.is_file():
-        return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
-    connection.row_factory = sqlite3.Row
-    try:
-        tables = {
-            row["name"]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )
-        }
-        if not {"worker_leases", "jobs"} <= tables:
-            return []
-        rows = connection.execute(
-            """SELECT l.job_id, l.worker_id, l.expires_at, l.attempt,
-                      j.status, j.format, j.pipeline, j.progress, j.owner, j.created_at
-               FROM worker_leases l JOIN jobs j ON j.id = l.job_id
-               ORDER BY l.worker_id, l.expires_at"""
-        ).fetchall()
-    finally:
-        connection.close()
-    now = time.time()
-    return [
-        {
-            "job_id": row["job_id"],
-            "worker_id": row["worker_id"],
-            "expires_at": row["expires_at"],
-            "expires": utc_text(row["expires_at"]),
-            "state": lease_state(row["expires_at"], now),
-            "attempt": row["attempt"],
-            "status": row["status"],
-            "format": row["format"],
-            "pipeline": row["pipeline"],
-            "progress": row["progress"],
-            "owner": row["owner"],
-            "created_at": row["created_at"],
-        }
-        for row in rows
-    ]
-
-
-def render_runners(rows: list[dict], selected: str, now: float) -> str:
-    workers = sorted({row["worker_id"] for row in rows})
-    shown = [row for row in rows if not selected or row["worker_id"] == selected]
-    live = sum(1 for row in shown if row["state"] == "live")
-
-    options = ['<option value="">All runners</option>'] + [
-        f'<option value="{html.escape(worker)}"{" selected" if worker == selected else ""}>'
-        f"{html.escape(worker)}</option>"
-        for worker in workers
-    ]
-    body = []
-    for row in shown:
-        badge = "success" if row["state"] == "live" else "secondary"
-        body.append(
-            "<tr>"
-            f"<td>{html.escape(row['worker_id'])}</td>"
-            f"<td><code>{html.escape(row['job_id'])}</code></td>"
-            f"<td>{html.escape(row['status'])}</td>"
-            f"<td>{html.escape(row['pipeline'])}<br><small class=\"text-secondary\">{html.escape(row['format'])}</small></td>"
-            f"<td>{row['progress']:.0%}</td>"
-            f"<td>{row['attempt']}</td>"
-            f"<td><span class=\"badge bg-{badge}\">{row['state']}</span><br><small>{html.escape(row['expires'])}</small></td>"
-            f"<td><small>{html.escape(row['owner'] or '')}</small></td>"
-            "</tr>"
-        )
-    if not shown:
-        body.append('<tr><td colspan="8" class="text-secondary">No worker leases recorded yet.</td></tr>')
-
-    return f"""
-<div class="card">
-  <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-    <div>
-      <h3 class="card-title mb-0">Colab runners</h3>
-      <div class="text-secondary small">{len(workers)} runner(s), {live} live lease(s) &middot as of {utc_text(now)}</div>
-    </div>
-    <form method="get" class="d-flex gap-2">
-      <select name="worker" class="form-select" onchange="this.form.submit()">
-        {''.join(options)}
-      </select>
-      <noscript><button class="btn btn-primary">Filter</button></noscript>
-    </form>
-  </div>
-  <div class="table-responsive">
-    <table class="table card-table table-vcenter">
-      <thead><tr>
-        <th>Runner</th><th>Job</th><th>Job status</th><th>Pipeline</th>
-        <th>Progress</th><th>Attempt</th><th>Lease</th><th>Owner</th>
-      </tr></thead>
-      <tbody>{''.join(body)}</tbody>
-    </table>
-  </div>
-</div>
-"""
+from .admin_colab_status import job_snapshot, pool_snapshot
 
 
 class AdminAuth(AuthenticationBackend):
@@ -175,18 +65,19 @@ class ColabRunnerView(BaseView):
     @expose("/colab-runners", methods=["GET"])
     async def runners(self, request: Request) -> Response:
         settings: Settings = self._admin_ref.app.state.settings  # type: ignore[attr-defined]
-        selected = request.query_params.get("worker", "")
-        rows = runner_rows(settings.db_path)
+        now = time.time()
+        pool = await run_in_threadpool(pool_snapshot, settings.state_dir / "colab-status-v1.json", now)
+        jobs = await run_in_threadpool(job_snapshot, settings.db_path, settings.admin_token, now)
         page = await self.templates.TemplateResponse(
             request,
             "colab_runners.html",
             {
-                "runners_html": render_runners(rows, selected, time.time()),
+                "pool": pool,
+                "jobs": jobs,
                 "title": "Colab runners",
-                "subtitle": "Worker leases recorded by the processing backend",
             },
         )
-        page.headers["Cache-Control"] = "no-store"
+        page.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
         return page
 
 

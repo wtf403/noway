@@ -1,4 +1,83 @@
 {% extends "sqladmin/layout.html" %}
 {% block content %}
-{{ runners_html | safe }}
+<style>
+.colab-pool{color-scheme:light dark;--pool-bg:#f5f6f8;--pool-card:#fff;--pool-text:#1b1e24;--pool-dim:#566174;--pool-edge:#d9dfe6;--pool-green:#156c45;--pool-warn:#815400;background:var(--pool-bg);color:var(--pool-text);border-radius:14px;padding:clamp(14px,2vw,26px)}
+@media(prefers-color-scheme:dark){.colab-pool{--pool-bg:#0f1115;--pool-card:#171a21;--pool-text:#e6e8ee;--pool-dim:#acb5c4;--pool-edge:#303640;--pool-green:#3ecf8e;--pool-warn:#f5a524}}
+.colab-pool h1{font-size:24px;font-weight:650;margin:2px 0 3px}
+.colab-pool h2{font-size:16px;margin:0 0 4px}
+.colab-pool p{color:var(--pool-dim);margin:0 0 14px}
+.colab-pool .pool-kicker{color:var(--pool-dim);font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:700}
+.colab-pool .pool-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:12px;margin:18px 0}
+.colab-pool .pool-tile,.colab-pool .pool-card{background:var(--pool-card);border:1px solid var(--pool-edge);border-radius:10px;padding:14px 16px}
+.colab-pool .pool-number{font-size:25px;font-weight:650;font-variant-numeric:tabular-nums}
+.colab-pool .pool-grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1200px){.colab-pool .pool-grid{grid-template-columns:minmax(280px,1fr) minmax(480px,1.55fr)}}
+.colab-pool .pool-scroll{overflow:auto}
+.colab-pool table{width:100%;border-collapse:collapse;color:inherit}
+.colab-pool th,.colab-pool td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--pool-edge);vertical-align:top}
+.colab-pool th{color:var(--pool-dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.colab-pool tr:last-child td{border-bottom:0}
+.colab-pool code,.colab-pool small{color:var(--pool-dim)}
+.colab-pool .pool-pill{display:inline-block;border:1px solid var(--pool-edge);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.colab-pool .pool-good{color:var(--pool-green)}.colab-pool .pool-warn{color:var(--pool-warn)}
+.colab-pool progress{accent-color:var(--pool-green);width:56px;vertical-align:middle;margin-inline-start:3px}
+.colab-pool .pool-refresh{color:inherit;float:right}
+</style>
+<div class="colab-pool">
+  <a class="pool-refresh" href="">Refresh view</a>
+  <div class="pool-kicker">Processing / Colab pool</div>
+  <h1>Colab Runners</h1>
+  <p>Provider sign-in, VM activity, and backend processing are separate signals.</p>
+  <div class="pool-tiles" aria-label="Runner overview">
+    <div class="pool-tile"><div class="pool-number">{{ (pool.accounts | selectattr('auth', 'equalto', 'verified') | list | length) if pool.state == 'available' else '—' }}</div><div class="pool-kicker">Verified accounts</div></div>
+    <div class="pool-tile"><div class="pool-number">{{ pool.active_vms if pool.active_vms is not none else '—' }}</div><div class="pool-kicker">Active Colab VMs</div></div>
+    <div class="pool-tile"><div class="pool-number">{{ jobs.live if jobs.live is not none else '—' }}</div><div class="pool-kicker">Live backend leases</div></div>
+    <div class="pool-tile"><div class="pool-number">{{ jobs.jobs if jobs.jobs is not none else '—' }}</div><div class="pool-kicker">Recorded backend jobs</div></div>
+  </div>
+  <div class="pool-grid">
+    <section class="pool-card">
+      <h2>Colab accounts</h2>
+      {% if pool.state == 'available' %}
+      <p>CLI observation: {{ pool.as_of }}. Unknown VM counts are shown as a dash.</p>
+      {% if pool.accounts %}
+      <div class="pool-scroll"><table aria-label="Colab accounts">
+        <thead><tr><th scope="col">Account</th><th scope="col">Sign-in</th><th scope="col">Plan</th><th scope="col">VMs</th></tr></thead>
+        <tbody>{% for a in pool.accounts %}
+          <tr><td>{{ a.label }}<br><code>{{ a.ref }}</code></td>
+            <td><span class="pool-pill {% if a.auth == 'verified' %}pool-good{% elif a.auth == 'reauthorize' %}pool-warn{% endif %}">{{ 'Needs consent' if a.auth == 'reauthorize' else a.auth | capitalize }}</span></td>
+            <td>{{ a.plan | capitalize }}</td>
+            <td>{{ a.active_vms if a.active_vms is not none else '—' }}{% if a.gpu %}<br><small>{{ a.gpu }}</small>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% else %}<p>The fresh CLI snapshot reported no accounts.</p>{% endif %}
+      {% elif pool.state == 'stale' %}
+        <p class="pool-warn">CLI snapshot is stale ({{ pool.as_of }}). Current sign-in and VM counts are unknown.</p>
+      {% elif pool.state == 'unavailable' %}
+        <p class="pool-warn">CLI telemetry unavailable. Current sign-in and VM counts are unknown.</p>
+      {% else %}
+        <p>No Colab CLI status feed connected. Sign-in and VM counts are unknown.</p>
+      {% endif %}
+    </section>
+    <section class="pool-card">
+      <h2>Backend jobs</h2>
+      <p>Live leases first, then recently updated jobs, up to 50. A lease is not proof that a Colab VM is running.</p>
+      {% if jobs.state != 'available' %}
+        <p class="pool-warn">Backend job storage unavailable.</p>
+      {% elif not jobs.rows %}
+        <p>No jobs recorded.</p>
+      {% else %}
+      <div class="pool-scroll"><table aria-label="Recorded backend jobs">
+        <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col">Worker lease</th></tr></thead>
+        <tbody>{% for r in jobs.rows %}
+          <tr><td><code>{{ r.job }}</code></td>
+            <td><span class="pool-pill">{{ r.status | capitalize }}</span></td>
+            <td>{% if r.percent is not none %}{{ r.percent }}% <progress value="{{ r.percent }}" max="100" aria-label="Recorded progress for job {{ r.job }}"></progress>{% else %}—{% endif %}</td>
+            <td>{% if r.lease %}<span class="pool-pill {{ 'pool-good' if r.lease == 'live' else 'pool-warn' }}">{{ r.lease | capitalize }}</span><br><small>{{ r.expiry }}<br>{{ r.worker }} · attempt {{ r.attempt }}</small>{% else %}—{% endif %}</td>
+          </tr>
+        {% endfor %}</tbody>
+      </table></div>
+      {% endif %}
+    </section>
+  </div>
+</div>
 {% endblock %}
