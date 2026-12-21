@@ -13,8 +13,11 @@ public enum GalleryMediaParallax {
 
     public static func transform(direction: CGPoint, card: CGSize, enabled: Bool,
                                  surface: Surface = .feed, twist: CGFloat = 0,
-                                 reservesHomeCrop: Bool = false) -> Transform {
-        let hasCrop = enabled || (reservesHomeCrop && surface == .home)
+                                 reservesHomeCrop: Bool = false,
+                                 reservesFeedCrop: Bool = false) -> Transform {
+        let hasCrop = enabled
+            || (reservesHomeCrop && surface == .home)
+            || (reservesFeedCrop && surface == .feed)
         guard hasCrop, card.width.isFinite, card.height.isFinite,
               card.width > 0, card.height > 0 else { return Transform(scale: 1, offset: .zero, rotationRadians: 0) }
         let translationScale: CGFloat, horizontalCap: CGFloat, verticalCap: CGFloat
@@ -32,7 +35,9 @@ public enum GalleryMediaParallax {
             rotation = enabled ? unit(twist) * limit : 0
         case .feed:
             (translationScale, horizontalCap, verticalCap) = (1.07, 14, 7)
-            scale = translationScale
+            // Same neutral overscan whether or not the feed is tilting, so a
+            // preview can start and stop motion without changing its crop.
+            scale = translationScale + (reservesFeedCrop ? 0.02 : 0)
             rotation = 0
         }
         // At least half a point stays behind each edge even at full travel.

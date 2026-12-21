@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Reque
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .config import DEPTH_FORMAT, SUPPORTED_FORMATS
+from .config import DEPTH_FORMAT, MP4_FORMAT, SUPPORTED_FORMATS
 from .media import file_response
 from .service import isoformat, utcnow, PIPELINES, DEFAULT_PIPELINE
 
@@ -76,8 +76,16 @@ def expiry_text(value: float) -> str:
 
 class Claim(BaseModel):
     worker_id: str = Field(min_length=1, max_length=128)
-    formats: list[str] = Field(default_factory=lambda: list(SUPPORTED_FORMATS), min_length=1, max_length=2)
+    #: A worker may advertise several formats; the bound is on count, not on
+    #: which formats the deployment supports.
+    formats: list[str] = Field(default_factory=lambda: list(SUPPORTED_FORMATS), min_length=1, max_length=8)
     pipelines: list[str] = Field(default_factory=list, max_length=4)
+    #: Optional: claim this specific queued job (selected trial dispatch).
+    #: If it is not eligible the claim returns 204, never a different job.
+    job_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    #: An original-video fixture worker must claim exactly one explicit MP4
+    #: job. It never claims a batch: no GPU allocation is implied for MP4.
+    #: The batch filter itself lives in dispatch-owned code.
 
 
 class Heartbeat(BaseModel):
@@ -92,9 +100,19 @@ class Failure(BaseModel):
 
 @router.post("/v1/worker/claim", dependencies=[Depends(authenticate)])
 def claim(request: Request, body: Claim):
+    if MP4_FORMAT in body.formats:
+        if body.formats != [MP4_FORMAT] or body.job_id is None:
+            reject("Original-video workers require one explicit MP4 job", 422)
+        formats = request.app.state.settings.formats
+        if MP4_FORMAT not in formats:
+            reject("Original-video capture is not enabled", 422)
+    if len(set(body.formats)) != len(body.formats):
+        reject("Duplicate format capability", 422)
     if any(fmt not in SUPPORTED_FORMATS for fmt in body.formats):
         reject("Unsupported format", 422)
     pipelines = body.pipelines or [DEFAULT_PIPELINE[fmt] for fmt in body.formats]
+    if len(set(pipelines)) != len(pipelines):
+        reject("Duplicate pipeline capability", 422)
     if any(p not in {p for fmt in body.formats for p in PIPELINES[fmt]} for p in pipelines):
         reject("Unsupported pipeline capability for requested formats", 422)
     db = request.app.state.database
@@ -107,9 +125,13 @@ def claim(request: Request, body: Claim):
                        (SELECT job_id FROM worker_leases WHERE expires_at<=?)""", (isoformat(utcnow()), now))
         slots = ",".join("?" for _ in body.formats)
         pipes = ",".join("?" for _ in pipelines)
+        # FIFO by default; an explicit job_id narrows the same eligibility
+        # query so format/pipeline capability checks still apply to it.
+        selected = " AND j.id=?" if body.job_id is not None else ""
         row = con.execute(f"""SELECT j.id,j.format,j.pipeline,u.sha256,u.size FROM jobs j JOIN uploads u ON u.job_id=j.id
-                              WHERE j.status='queued' AND j.format IN ({slots}) AND j.pipeline IN ({pipes})
-                              ORDER BY j.created_at,j.id LIMIT 1""", body.formats + pipelines).fetchone()
+                              WHERE j.status='queued' AND j.format IN ({slots}) AND j.pipeline IN ({pipes}){selected}
+                              ORDER BY j.created_at,j.id LIMIT 1""",
+                          body.formats + pipelines + ([body.job_id] if body.job_id is not None else [])).fetchone()
         if row is None:
             return Response(status_code=204)
         con.execute("""INSERT INTO worker_leases(job_id,token_hash,worker_id,expires_at,attempt)
@@ -291,6 +313,149 @@ def validate(target: Path, fmt: str) -> tuple[str, str, dict]:
     return manifest_name, source_name, manifest
 
 
+def validate_mp4(target: Path) -> tuple[str, str, dict]:
+    """Validate an ordinary-MP4 bundle without relaxing spatial validation.
+
+    Superseded for publication by the source-only contract below (the worker
+    returns only the original `source.mp4` and the server writes the
+    manifest); kept as a standalone strict checker for a worker-supplied
+    manifest. Never used for a spatial job.
+    """
+    path = target / "manifest.json"
+    if not path.is_file() or path.stat().st_size > 64 * 1024:
+        reject("Missing or oversized MP4 manifest")
+    try:
+        manifest = json.loads(path.read_text())
+    except (ValueError, UnicodeError):
+        reject("Invalid MP4 manifest JSON")
+    if not isinstance(manifest, dict):
+        reject("Invalid MP4 manifest")
+    if type(manifest.get("version")) is not int or manifest["version"] != 1:
+        reject("MP4 manifest version must be 1")
+    if manifest.get("format") != MP4_FORMAT:
+        reject("MP4 manifest format must be mp4-v1")
+    if manifest.get("source") != "source.mp4":
+        reject("MP4 manifest source must be source.mp4")
+    size = manifest.get("source_bytes")
+    if type(size) is not int or size <= 0:
+        reject("Invalid MP4 manifest source_bytes")
+    expected = manifest.get("source_sha256")
+    if not isinstance(expected, str) or not re.fullmatch("[0-9a-f]{64}", expected):
+        reject("Invalid MP4 manifest source_sha256")
+    source = target / "source.mp4"
+    if not source.is_file() or source.is_symlink() or source.stat().st_size != size:
+        reject("MP4 source size mismatch or missing")
+    if digest_file(source) != expected:
+        reject("MP4 sourceSHA256 mismatch")
+    # Provenance is explicit and mandatory: a trial passthrough must never be
+    # able to arrive looking like a non-mock result.
+    mock = manifest.get("mock")
+    provenance = manifest.get("provenance")
+    if type(mock) is not bool:
+        reject("MP4 manifest mock must be a boolean")
+    if not isinstance(provenance, str) or not provenance.strip():
+        reject("MP4 manifest provenance is required")
+    if mock and provenance != "mock-passthrough":
+        reject("A mock MP4 result must declare provenance mock-passthrough")
+    if not mock and provenance == "mock-passthrough":
+        reject("A non-mock MP4 result cannot declare mock provenance")
+    return "manifest.json", "source.mp4", manifest
+
+
+def publish_mp4(staging: Path, original_sha256: str, pipeline: str) -> tuple[str, str, dict]:
+    """Publish a source-only MP4 result: the exact original upload, nothing else.
+
+    The worker returns a ZIP containing only `source.mp4`. Its bytes must equal
+    the upload the user made (same SHA-256), so no worker can substitute,
+    transcode or truncate the movie. The server then writes the manifest, so
+    the app-facing decoder fields are authoritative and cannot be spoofed by a
+    worker. Mock provenance comes from the job's pipeline, not from the worker.
+    """
+    names = {item.name for item in staging.iterdir()}
+    if names != {"source.mp4"}:
+        reject("Original MP4 result must contain only source.mp4")
+    source = staging / "source.mp4"
+    if not source.is_file() or source.is_symlink():
+        reject("Original MP4 result must be a regular source.mp4")
+    size = source.stat().st_size
+    if size <= 0:
+        reject("Original MP4 result is empty")
+    actual = digest_file(source)
+    if not secrets.compare_digest(actual, original_sha256):
+        reject("Returned MP4 does not match the original upload")
+    mock = pipeline == "mp4-passthrough-v1"
+    manifest = {
+        "version": 1, "format": "mp4-v1", "source": "source.mp4",
+        "source_bytes": size, "source_sha256": original_sha256,
+        "mock": mock, "provenance": "mock-passthrough" if mock else "worker-passthrough",
+    }
+    (staging / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    return "manifest.json", "source.mp4", manifest
+
+
+def probe_mp4(path: Path, timeout: int) -> dict:
+    """Bounded probe and full decode of a passthrough MP4.
+
+    The spatial validator is deliberately not used here: an ordinary movie has
+    no depth/splat manifest, and its checks must not be relaxed to fit one.
+    ffprobe alone accepts a truncated file whose header parses, so the whole
+    stream is decoded to the null muxer under the same timeout.
+    """
+    try:
+        completed = subprocess.run(
+            ["ffprobe", "-v", "error",
+             "-show_entries", "stream=width,height,avg_frame_rate,codec_type,side_data_list:format=duration",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        reject("MP4 probe timed out or ffprobe is unavailable", 503)
+    if completed.returncode != 0 or len(completed.stdout) > 1024 * 1024:
+        reject("MP4 is not readable media", 422)
+    try:
+        data = json.loads(completed.stdout)
+        streams = data.get("streams", [])
+        videos = [stream for stream in streams if stream.get("codec_type") == "video"]
+        if len(videos) != 1:
+            reject("MP4 must contain exactly one video stream", 422)
+        stream = videos[0]
+        width, height = stream.get("width"), stream.get("height")
+        if type(width) is not int or type(height) is not int or not (
+                1 <= width <= 8192 and 1 <= height <= 8192 and width * height <= 8192 * 4320):
+            reject("MP4 geometry exceeds validation bounds", 422)
+        for side in stream.get("side_data_list", []) or []:
+            rotation = float(side.get("rotation", 0))
+            if not math.isfinite(rotation) or abs(rotation) % 360 > .001:
+                reject("Bake display rotation into pixels before publication", 422)
+        duration = data.get("format", {}).get("duration")
+        if duration is None:
+            reject("MP4 duration is required", 422)
+        duration = float(duration)
+        if not math.isfinite(duration) or not 0 < duration <= 600:
+            reject("MP4 duration exceeds validation bounds", 422)
+        ratio = (stream.get("avg_frame_rate") or "0/1").split("/")
+        fps = float(ratio[0]) / float(ratio[1]) if len(ratio) == 2 and float(ratio[1]) else 0.0
+        if not math.isfinite(fps) or not 0 < fps <= 240:
+            reject("MP4 fps exceeds validation bounds", 422)
+    except (ValueError, TypeError, KeyError, ZeroDivisionError):
+        reject("MP4 probe returned invalid metadata", 422)
+    try:
+        decoded = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+             "-map", "0:v:0", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=timeout, check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        reject("MP4 decode timed out or ffmpeg is unavailable", 503)
+    if decoded.returncode != 0 or decoded.stderr.strip():
+        reject("MP4 does not decode cleanly", 422)
+    return {"ok": True, "kind": "mp4", "width": width, "height": height,
+            "duration": duration,
+            "fps": round(fps, 6),
+            "decoded": True,
+            "limitations": ["Structural decode only; no perceptual quality certification."]}
+
+
 # Bounded synchronous route runs in FastAPI's worker thread pool, never its event loop.
 _VALIDATION_SLOTS = threading.BoundedSemaphore(2)
 
@@ -349,11 +514,22 @@ def result(request: Request, job_id: str, lease_token: str = Form(...), bundle: 
         bundle.file.seek(0)
         staging = Path(tempfile.mkdtemp(prefix=".incoming-", dir=settings.result_dir))
         unpack(bundle.file, staging, settings)
-        manifest_name, source_name, manifest = validate(staging, fmt)
-        validation_report = validate_media(staging, settings)
+        if fmt == MP4_FORMAT:
+            manifest_name, source_name, manifest = publish_mp4(staging, original, pipeline)
+            validation_report = probe_mp4(staging / source_name, settings.validation_timeout)
+        else:
+            manifest_name, source_name, manifest = validate(staging, fmt)
+            validation_report = validate_media(staging, settings)
         receipt = {"pipeline": pipeline, "research_only": pipeline == "sharp-splat-v1", "validation": validation_report, "schema_version": 1, "job_id": job_id, "original_upload_sha256": original,
-                   "source_sha256": manifest["sourceSHA256"], "received_at": isoformat(utcnow()),
+                   "source_sha256": (manifest["source_sha256"] if fmt == MP4_FORMAT else manifest["sourceSHA256"]),
+                   "received_at": isoformat(utcnow()),
                    "artifacts": {p.name: {"bytes": p.stat().st_size, "sha256": digest_file(p)} for p in staging.iterdir()}}
+        if fmt == MP4_FORMAT:
+            # The server's provenance (from the job pipeline) travels with the
+            # result so a mock passthrough is never presented as GPU work.
+            receipt["output_kind"] = "mp4"
+            receipt["mock"] = manifest["mock"]
+            receipt["provenance"] = manifest["provenance"]
         # Server receipt is authoritative; reject worker attempts to override it.
         if (staging / "receipt.json").exists():
             reject("receipt.json is reserved")

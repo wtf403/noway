@@ -10,13 +10,15 @@ struct NowayMotionMedia<Media: View>: View {
     let direction: CGPoint
     let twist: CGFloat
     var reservesHomeCrop = false
+    var reservesFeedCrop = false
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let transform = GalleryMediaParallax.transform(direction: direction, card: size,
                                                             enabled: enabled, surface: surface, twist: twist,
-                                                            reservesHomeCrop: reservesHomeCrop)
+                                                            reservesHomeCrop: reservesHomeCrop,
+                                                            reservesFeedCrop: reservesFeedCrop)
             let placed = media
                 .frame(width: size.width, height: size.height)
                 .scaleEffect(transform.scale)
@@ -24,7 +26,7 @@ struct NowayMotionMedia<Media: View>: View {
                 .offset(x: transform.offset.x, y: transform.offset.y)
                 // As motion arrives/leaves the settled front, blend only the
                 // live offset/rotation. The neutral crop never changes.
-                .animation(.easeOut(duration: 0.16), value: reservesHomeCrop && enabled)
+                .animation(.easeOut(duration: 0.16), value: (reservesHomeCrop || reservesFeedCrop) && enabled)
                 .frame(width: size.width, height: size.height)
                 .clipped()
             #if os(iOS) && DEBUG
@@ -206,17 +208,22 @@ private struct NowayTiltParallax: ViewModifier {
     let enabled: Bool
     let inSelectedPlayer: Bool
     let reservesHomeCrop: Bool
+    let surface: GalleryMediaParallax.Surface
+    let reservesFeedCrop: Bool
     @State private var motion = NowayTiltMotion.shared
 
     func body(content: Content) -> some View {
         // Read Observation values in the actual body, before the geometry
         // closure. Otherwise updates can be stranded inside that closure.
-        let home = enabled && !inSelectedPlayer ? motion.home : .zero
-        let direction = enabled && inSelectedPlayer ? motion.tilt : home.direction
+        let home = enabled && surface == .home ? motion.home : .zero
+        let direction = enabled && surface == .feed ? motion.tilt : home.direction
         NowayMotionMedia(media: content, enabled: enabled,
-                         surface: inSelectedPlayer ? .feed : .home,
-                         direction: direction, twist: home.twist, reservesHomeCrop: reservesHomeCrop)
-            .modifier(NowayMotionLease(enabled: enabled && inSelectedPlayer, isHome: false))
+                         surface: surface,
+                         direction: direction, twist: home.twist,
+                         reservesHomeCrop: reservesHomeCrop, reservesFeedCrop: reservesFeedCrop)
+            // Home owns one lease across the whole gallery; a feed surface
+            // (the selected player or a held preview) holds its own.
+            .modifier(NowayMotionLease(enabled: enabled && surface == .feed, isHome: false))
     }
 }
 
@@ -243,13 +250,25 @@ extension View {
 
     /// Apply to media before adding labels, buttons and the fixed card mask.
     func nowayTiltParallax(enabled: Bool, inSelectedPlayer: Bool = false) -> some View {
-        modifier(NowayTiltParallax(enabled: enabled, inSelectedPlayer: inSelectedPlayer, reservesHomeCrop: false))
+        modifier(NowayTiltParallax(enabled: enabled, inSelectedPlayer: inSelectedPlayer,
+                                  reservesHomeCrop: false, surface: inSelectedPlayer ? .feed : .home,
+                                  reservesFeedCrop: false))
+    }
+
+    /// A held card preview tilts like the selected player: the media moves
+    /// inside the fixed glass plate, which keeps its rim and corner.
+    func nowayPreviewParallax(enabled: Bool) -> some View {
+        modifier(NowayTiltParallax(enabled: enabled, inSelectedPlayer: false,
+                                  reservesHomeCrop: false, surface: .feed,
+                                  reservesFeedCrop: true))
     }
 
     /// All deck faces keep the same image geometry; only the settled front
     /// reads the live sensor. This also keeps the crop stable in Reduce Motion.
     func nowayDeckParallax(tracksMotion: Bool) -> some View {
-        modifier(NowayTiltParallax(enabled: tracksMotion, inSelectedPlayer: false, reservesHomeCrop: true))
+        modifier(NowayTiltParallax(enabled: tracksMotion, inSelectedPlayer: false,
+                                  reservesHomeCrop: true, surface: .home,
+                                  reservesFeedCrop: false))
     }
 }
 #endif

@@ -398,8 +398,11 @@ private struct WelcomeArtworkLayout {
                            max(0, lower.minY - skyTop) / upper.height)
         let skyWidth = upper.width * skyScale
         let pad = wordmarkHeight / 2 + 14
-        let lastSkyInk = skyTop + 192 * skyScale
-        let firstHillInk = lower.minY + 26 * fit
+        // Measured ink extents inside each band, in source units: the sky's
+        // lowest path is 278.7 below the band top, and the hills' first stroke
+        // is 18.2 into the landscape band.
+        let lastSkyInk = skyTop + 278.7 * skyScale
+        let firstHillInk = lower.minY + 18.2 * fit
         let lowerMark = lastSkyInk + pad
         let upperMark = firstHillInk - pad
 
@@ -472,6 +475,7 @@ struct NowayFirstVideoPanel: View {
     let state: FirstVideoHome
     let onPrimary: () -> Void
     let onSkip: () -> Void
+    var allowsSkipping = true
 
     var body: some View {
         VStack(spacing: 16) {
@@ -506,8 +510,9 @@ struct NowayFirstVideoPanel: View {
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
+            .guideTarget(.draft, shape: .capsule)
             .accessibilityIdentifier(state == .savedOnDevice ? "noway.firstVideo.place" : "noway.firstVideo.camera")
-            if state == .invitation {
+            if state == .invitation && allowsSkipping {
                 Button(action: onSkip) { Text(NowayLocalized("Not now")).foregroundStyle(ink) }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)

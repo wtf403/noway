@@ -39,66 +39,94 @@ enum NowayLegalPolicy: String, CaseIterable, Identifiable {
             return [
                 NowayLegalSection(
                     heading: NowayLocalized("Using Noway"),
-                    body: NowayLocalized("Use Sign in with Apple to open Noway. Existing guest clips and public profiles stay separate from your account.")
+                    body: NowayLocalized("By using Noway, you agree to these terms. Noway lets you record short clips and view spatial memories. Use the app only where lawful and with any consent or supervision required by the law that applies to you.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Account and Apple"),
+                    body: NowayLocalized("Sign in with Apple is used for account features and private movie uploads. We request an Apple-provided account identifier, not your name or email. Keep access to your Apple account secure. Older guest clips and public sample profiles are separate from your signed-in account.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Your content"),
-                    body: NowayLocalized("You keep ownership of the clips you capture. You give Noway permission to store and play those clips on your device and to upload them to the preparation server so they can be converted into a spatial memory.")
+                    body: NowayLocalized("You keep ownership of your recordings. You give Noway permission to store, process, convert, and play your content to provide the features you request, and to share it when you choose to do so. This permission does not transfer ownership. Only upload content you have the right to use.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Capture responsibly"),
-                    body: NowayLocalized("Only record people and places with permission. Do not use Noway to harass, surveil, or violate someone else's privacy or other rights.")
+                    body: NowayLocalized("Respect other people's privacy, image rights, and intellectual property. Obtain permission where required before recording or sharing. Do not use Noway for harassment, unlawful surveillance, infringement, or other unlawful activity. Do not interfere with the service or access another person's content without authorization.")
                 ),
                 NowayLegalSection(
-                    heading: NowayLocalized("Preview features"),
-                    body: NowayLocalized("Some preparation results come from sample content and are labeled as mock in the app; uploaded clips are not converted yet. Features may change or stop working, and the app is provided as is, without warranties.")
-                ),
-                NowayLegalSection(
-                    heading: NowayLocalized("Acceptable use"),
-                    body: NowayLocalized("Do not use Noway for unlawful, harmful, or infringing activity, or try to disrupt the app or the servers it talks to.")
+                    heading: NowayLocalized("Processing and availability"),
+                    body: NowayLocalized("Preparing a spatial memory requires uploading your clip to the processing service. Results depend on the recording and available processing features. Demonstration results, when offered, are examples rather than a conversion of your recording. We do not guarantee uninterrupted service or a particular result. Keep a separate copy of recordings you want to preserve.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Apple services"),
-                    body: NowayLocalized("Apple's own terms may apply to Apple-provided features and hardware.")
+                    body: NowayLocalized("Your use of Apple services is also subject to Apple's applicable terms. Where Apple's Standard End User License Agreement applies to your App Store download, it governs the app license. Apple is not responsible for operating Noway's processing service.")
                 ),
                 NowayLegalSection(
-                    heading: NowayLocalized("Changes"),
-                    body: NowayLocalized("These terms may be updated as the app changes. If you do not agree with an update, stop using the app.")
+                    heading: NowayLocalized("Liability"),
+                    body: NowayLocalized("The app and processing features are provided as available. To the extent permitted by law, we exclude implied warranties and liability for indirect or consequential loss. Nothing in these terms excludes liability that cannot legally be excluded or limits your mandatory consumer rights.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Changes and ending use"),
+                    body: NowayLocalized("You can stop using Noway at any time. Account deletion is available in Preferences; content deletion is described in the Privacy Policy. We may update these terms as the service changes and will show the revised date here. Changes apply prospectively, subject to any notice or consent required by law. For questions, contact support@noway.video.")
                 )
             ]
         case .privacy:
             return [
                 NowayLegalSection(
+                    heading: NowayLocalized("About this policy"),
+                    body: NowayLocalized("This policy explains how the Noway team handles information when you use the app and its processing service. For privacy questions or requests about your information, contact support@noway.video.")
+                ),
+                NowayLegalSection(
                     heading: NowayLocalized("Data on your device"),
-                    body: NowayLocalized("Noway uses an Apple-provided identifier to recognize your account. We do not request your name or email. A session is kept in this device’s Keychain; the account service stores your identifier and the authorization needed to revoke access.")
+                    body: NowayLocalized("Noway stores downloaded memories, local recordings, favorites, trips, and preferences on your device. Account session credentials are stored in the device's Keychain. Local storage is separate from copies uploaded to the service.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Account information"),
+                    body: NowayLocalized("When you sign in with Apple, Noway receives an Apple-provided identifier and authentication information to create and secure your session. We do not request your name or email from Apple. The account service stores the identifier, session records, and authorization information needed to revoke Apple access.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Camera"),
-                    body: NowayLocalized("Noway uses the rear camera while you are recording a clip, and recordings are limited to five seconds. While you view a parallax scene, head tracking may use the front camera on your device; it can be turned off in Settings, and face images are not stored or sent anywhere. Noway does not record audio or request the microphone.")
+                    body: NowayLocalized("The rear camera records short clips when you start recording. Optional head tracking uses the front camera during supported playback and can be turned off in Settings. Head-tracking camera images are processed on the device and are not saved or uploaded. Noway does not request microphone access or record audio during capture.")
                 ),
                 NowayLegalSection(
-                    heading: NowayLocalized("Sharing"),
-                    body: NowayLocalized("Noway does not write to your photo library. Clips stay inside the app until you share one through the system share sheet.")
+                    heading: NowayLocalized("Location"),
+                    body: NowayLocalized("If you choose My Location and allow access, Noway uses your location to center the map and help you mark a place. You can choose a place manually instead and revoke location permission in iOS Settings. The city label you attach to a clip can be sent with the upload. Apple provides map and place-search services under its own privacy terms.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Processing server"),
-                    body: NowayLocalized("When you save a clip, the clip file, its capture time, an optional city, and a random client identifier for that job are sent to the preparation server configured in the app so it can be converted into a spatial memory. The default server is for local development. Do not send private footage to a server you do not trust.")
+                    body: NowayLocalized("When you save a clip for processing, Noway uploads the video, a city label if provided, capture or upload timestamps, the selected processing format, and random job and installation identifiers. Signed-in requests also use your account session. This information is used to prepare and deliver your memory, show job status, and manage your clips. The default service is https://noway.video. If you configure a different server, its operator receives the upload and controls that server's handling of it.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Sharing"),
+                    body: NowayLocalized("Uploading for processing sends a copy to the service even if you do not share it with anyone else. Using the system share sheet sends the content you select to your chosen destination, whose privacy rules then apply. A published share link, where available, can be opened and forwarded by anyone who has it. Noway does not automatically save recordings to your photo library.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("No tracking or sale"),
-                    body: NowayLocalized("Noway does not include advertising or third-party analytics in this preview, and it does not sell your data.")
+                    body: NowayLocalized("Noway does not include advertising or third-party analytics SDKs and does not sell personal information or share it for cross-app advertising. Apple processes information for its own services under its Privacy Policy: https://www.apple.com/legal/privacy/.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Service access and security"),
+                    body: NowayLocalized("The processing service and its processing workers handle uploaded files to prepare results. People administering the service may access stored data to operate it and resolve problems. The default service uses HTTPS. A custom server may offer different safeguards; check its operator's practices before sending private content.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Retention and deletion"),
-                    body: NowayLocalized("To delete an Apple-linked Noway account, open Preferences and choose Delete account. This revokes Apple authorization and removes the account and its sessions. Guest clips are separate; deleting an account does not delete the gallery on your phone.")
+                    body: NowayLocalized("Local content remains until you remove it or the app's stored data. Archiving an uploaded clip hides it from your gallery and keeps it in the service so you can restore it; archived clips are deleted when you delete your account. Other processing files may be removed earlier under the service's retention settings. A different server may use different periods. Copies already shared with others are outside Noway's control.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Account deletion"),
+                    body: NowayLocalized("Open Preferences and choose Delete account to remove your Apple-linked account and its sessions and revoke Apple authorization. Guest content and the local gallery are separate; deleting an account does not itself remove those copies. Remove clips separately and contact support@noway.video if you need help identifying or deleting remaining service data.")
+                ),
+                NowayLegalSection(
+                    heading: NowayLocalized("Your choices and rights"),
+                    body: NowayLocalized("You can manage camera and location permissions in iOS Settings, turn off head tracking, and delete content or your account in the app. Depending on applicable law, you may also request access, correction, deletion, or a portable copy of personal data, object to or restrict processing, withdraw consent, and complain to a data protection authority. Send requests to support@noway.video; we may need information to verify that the data is yours.")
                 ),
                 NowayLegalSection(
                     heading: NowayLocalized("Children"),
-                    body: NowayLocalized("Noway is not directed to children under 13.")
+                    body: NowayLocalized("Noway is not directed to children under 13. If you believe a child has provided personal information through the service, contact support@noway.video so we can investigate and address the request.")
                 ),
                 NowayLegalSection(
-                    heading: NowayLocalized("Changes"),
-                    body: NowayLocalized("This policy may be updated as the app changes. The latest text is shown in this screen.")
+                    heading: NowayLocalized("Changes and contact"),
+                    body: NowayLocalized("We may update this policy when the app or its data practices change. The revised date appears here. Where required by law, we will provide notice or seek consent before using information for a new purpose. Contact the Noway team at support@noway.video.")
                 )
             ]
         }

@@ -165,6 +165,37 @@ struct NowayAPIClient: Sendable {
         return try await get(path, as: NowayJobsResponse.self).jobs
     }
 
+    /// Archives one of this owner's clips. It is hidden everywhere at once and
+    /// stays restorable from the settings until the account is deleted.
+    func removeJob(id: String, owner: String) async throws {
+        guard let escaped = Self.queryEscaped(owner) else {
+            throw NowayAPIError.invalidBaseURL(owner)
+        }
+        var request = try makeRequest(path: "v1/jobs/\(id)?owner=\(escaped)", method: "DELETE")
+        request = try await Self.scoped(request, base: baseURL, identity: identity)
+        let (data, response) = try await session.data(for: request)
+        try Self.validate(response: response, data: data)
+    }
+
+    /// Brings a removed clip back.
+    func restoreJob(id: String, owner: String) async throws -> NowayJobDTO {
+        guard let escaped = Self.queryEscaped(owner) else {
+            throw NowayAPIError.invalidBaseURL(owner)
+        }
+        var request = try makeRequest(path: "v1/jobs/\(id)/restore?owner=\(escaped)", method: "POST")
+        request = try await Self.scoped(request, base: baseURL, identity: identity)
+        let (data, response) = try await session.data(for: request)
+        return try Self.decode(NowayJobDTO.self, data: data, response: response)
+    }
+
+    /// This owner's removed clips, newest first, with their restore deadlines.
+    func trash(owner: String) async throws -> [NowayTrashEntryDTO] {
+        guard let escaped = Self.queryEscaped(owner) else {
+            return []
+        }
+        return try await get("v1/me/trash?owner=\(escaped)", as: NowayTrashResponse.self).entries
+    }
+
     /// Percent-encodes a query value. `.urlQueryAllowed` keeps `&`, `=` and
     /// `+`, so an owner id such as `a&b` or a cursor containing those would
     /// split the query; the server's opaque cursors may contain any character.
@@ -267,6 +298,18 @@ struct NowayAPIClient: Sendable {
             }
         } catch NowayAPIError.http(status: 404, message: _) { }
         return "splat-video-v1"
+    }
+
+    /// Whether this service explicitly advertises the mock MP4 passthrough
+    /// capture. The developer switch may only ask for `mp4-v1` when both the
+    /// format and its pipeline are advertised; a silent fallback to a spatial
+    /// pipeline would mislabel an ordinary movie, so an unclear answer is no.
+    func advertisesMockMP4Capture() async -> Bool {
+        struct Capabilities: Decodable { let capture_format: String?; let capture_pipeline: String? }
+        guard NowayUploadOrigin.accepts(method: "POST", endpoint: baseURL.appendingPathComponent("v1/jobs"), base: baseURL)
+        else { return false }
+        guard let meta = try? await get("v1/meta", as: Capabilities.self) else { return false }
+        return meta.capture_format == "mp4-v1" && meta.capture_pipeline == "mp4-passthrough-v1"
     }
 
     private func makeRequest(path: String, method: String) throws -> URLRequest {

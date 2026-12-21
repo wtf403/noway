@@ -118,6 +118,12 @@ final class NowayProcessingStore {
     private(set) var recommended: [NowaySceneDTO] = []
     private(set) var nextFeedCursor: String?
     private(set) var isLoadingFeed = false
+    /// Archived clips the server still holds, newest archive first. They are
+    /// restored from the settings and removed only with the account.
+    private(set) var trash: [NowayTrashEntryDTO] = []
+    private(set) var isLoadingTrash = false
+    /// Ids being removed or restored, so a card cannot be acted on twice.
+    private(set) var pendingRemovals: Set<String> = []
     /// The scene a job finished installing in this session, so the gallery
     /// can offer to share it once. Nil after a relaunch: nothing is re-offered.
     private(set) var lastCompletedSceneID: String?
@@ -135,21 +141,22 @@ final class NowayProcessingStore {
     /// In-flight refreshes. `isLoading` stays true until every one finishes.
     private var refreshCount = 0
 
-    /// Polling backoff: 0.5s, 1s, 2s, capped at 3s; a request failure retries
-    /// at most `maxConsecutiveFailures` times before the job is marked failed.
-    private let pollDelays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2), .seconds(3)]
-    private let maxConsecutiveFailures = 4
+    /// Bounds on how long a job may look active: transport failures, a server
+    /// that keeps answering without progress, and how soon a retry resumes.
+    private let policy: NowayJobPollingPolicy
     /// `session` and `mediaDownloader` are injectable so fixture-based
     /// regression checks can drive the store without a live server.
     init(
         storage: NowayProcessingStorage = NowayProcessingStorage(),
         session: URLSession = .noway,
         mediaDownloader: NowayMediaDownloader? = nil,
-        identity: NowayRequestIdentity = .current
+        identity: NowayRequestIdentity = .current,
+        policy: NowayJobPollingPolicy = .default
     ) {
         self.identity = identity
         self.storage = storage
         self.session = session
+        self.policy = policy
         self.downloader = mediaDownloader ?? NowayMediaDownloader(session: session, identity: identity)
     }
 
@@ -290,6 +297,15 @@ final class NowayProcessingStore {
         scenes.filter(\.isMine)
     }
 
+    /// The server job behind an installed scene, so the app can remove or
+    /// restore exactly what it shows.
+    func serverJobID(for sceneID: String) -> String? {
+        if jobs.contains(where: { $0.id == sceneID && $0.sceneID == sceneID }) {
+            return sceneID
+        }
+        return jobs.first(where: { $0.sceneID == sceneID })?.id
+    }
+
     /// Other people's scenes, in the order the recommendation feed lists
     /// them. The demo catalog is skipped: its media ships with the app.
     var communityScenes: [NowayProcessedScene] {
@@ -362,7 +378,19 @@ final class NowayProcessingStore {
             ? NowayAppleAccount.shared.captureAccountScope : "guest"
         do {
             let selectedFormat: String
-            if let format { selectedFormat = format } else { selectedFormat = try await client.captureFormat() }
+            if let format { selectedFormat = format }
+            else if NowayPreferences.mockMP4Capture,
+                    NowayUploadOrigin.acceptsSession(for: client.baseURL.appendingPathComponent("v1/jobs")),
+                    await client.advertisesMockMP4Capture() {
+                // Explicit developer choice: an ordinary movie through the
+                // mock passthrough pipeline, never labelled as spatial.
+                // Only when the signed-in service itself advertises mp4-v1.
+                selectedFormat = "mp4-v1"
+            } else {
+                if NowayPreferences.mockMP4Capture { self.error = NowayLocalized(
+                    "This service does not offer mock MP4 capture; the clip was prepared for its default pipeline.") }
+                selectedFormat = try await client.captureFormat()
+            }
             // Stable across a dropped 201 and relaunch, but a deliberate retry
             // of a terminal failed/cancelled job gets a distinct new attempt.
             let clientID = try await Task.detached(priority: .utility) {
@@ -426,6 +454,12 @@ final class NowayProcessingStore {
                 format: meta?.format, retryOf: jobID
             )
         } else {
+            // A job that looked unresponsive just failed to answer; give the
+            // server a moment before asking again so a quick tap does not
+            // immediately exhaust the failure budget a second time.
+            if job.status == "connectionLost" {
+                do { try await Task.sleep(for: policy.retryDelay) } catch { return }
+            }
             startPolling(jobID: jobID)
         }
     }
@@ -464,6 +498,104 @@ final class NowayProcessingStore {
             self.error = message(for: error)
         }
         persistJobs()
+    }
+
+    // MARK: - Removing & restoring
+
+    /// Archives a clip: it leaves the gallery now and stays archived until
+    /// its account is deleted. Returns whether the server accepted it;
+    /// on failure nothing local is dropped and `error` says why.
+    @discardableResult
+    func remove(sceneID: String) async -> Bool {
+        loadIfNeeded()
+        guard let jobID = serverJobID(for: sceneID) else { return false }
+        return await remove(jobID: jobID, sceneID: sceneID)
+    }
+
+    /// Removes a clip by its server job id. `sceneID` is the installed scene
+    /// to drop, when it is known.
+    @discardableResult
+    func remove(jobID: String, sceneID: String? = nil) async -> Bool {
+        loadIfNeeded()
+        let sceneID = sceneID ?? jobs.first(where: { $0.id == jobID })?.sceneID
+        guard !pendingRemovals.contains(jobID) else { return false }
+        pendingRemovals.insert(jobID)
+        defer { pendingRemovals.remove(jobID) }
+        error = nil
+        do {
+            try await makeClient().removeJob(id: jobID, owner: NowayPreferences.clientID)
+        } catch where Self.isCancellation(error) {
+            return false
+        } catch {
+            self.error = message(for: error)
+            return false
+        }
+        // The server has it; stop its stream and drop it from every list.
+        pollingGenerations[jobID, default: 0] += 1
+        pollingTasks[jobID]?.cancel()
+        pollingTasks[jobID] = nil
+        jobs.removeAll { $0.id == jobID }
+        if let sceneID {
+            scenes.removeAll { $0.id == sceneID }
+            persistedScenes[sceneID] = nil
+        }
+        jobMeta[jobID] = nil
+        // The source stays while the clip can still be restored, so a restore
+        // does not lose its retry copy; the download is fetched again then.
+        saveQuietly(Array(persistedScenes.values), to: storage.scenesFile)
+        persistJobs()
+        await refreshTrash()
+        return true
+    }
+
+    /// Reloads the trash from the server.
+    func refreshTrash() async {
+        isLoadingTrash = true
+        defer { isLoadingTrash = false }
+        do {
+            trash = try await makeClient().trash(owner: NowayPreferences.clientID)
+        } catch where Self.isCancellation(error) {
+            return
+        } catch {
+            // Keep the previous list: the settings screen still shows what it
+            // knew, and the server keeps the clips regardless.
+        }
+    }
+
+    /// Brings a removed clip back into the gallery.
+    @discardableResult
+    func restore(jobID: String) async -> Bool {
+        guard trash.contains(where: { $0.job.id == jobID }) else { return false }
+        error = nil
+        do {
+            let dto = try await makeClient().restoreJob(id: jobID, owner: NowayPreferences.clientID)
+            apply(dto)
+            trash.removeAll { $0.job.id == jobID }
+            persistJobs()
+            // Install the scene again (the download was fetched anew), unless
+            // it is still on disk from before the removal.
+            if let scene = dto.scene, isRealResult(scene) {
+                let installer = makeInstaller(client: makeClient())
+                let installed: NowayInstalledScene?
+                if scenes.contains(where: { $0.id == scene.id }) {
+                    installed = try? installer.installed(for: scene)
+                } else {
+                    installed = try? await installer.install(scene)
+                }
+                if let installed {
+                    upsertScene(scene, installed: installed)
+                    saveQuietly(Array(persistedScenes.values), to: storage.scenesFile)
+                }
+            }
+            await refresh()
+            return true
+        } catch where Self.isCancellation(error) {
+            return false
+        } catch {
+            self.error = message(for: error)
+            await refreshTrash()
+            return false
+        }
     }
 
     // MARK: - Loading & persistence
@@ -657,31 +789,55 @@ final class NowayProcessingStore {
             catch { /* Older servers and interrupted streams resume with authoritative GETs. */ }
         }
 
+        // The server answering is not the same as the job advancing. Track the
+        // last observable change so a frozen job becomes a retry state instead
+        // of a spinner that runs forever.
+        var lastSignature: String?
+        var lastChange = ContinuousClock.now
         while !Task.isCancelled && pollingGenerations[jobID] == generation {
             do {
                 let dto = try await client.job(id: jobID)
                 try await consume(dto, jobID: jobID, generation: generation, client: client)
                 if dto.isTerminal { return }
                 failures = 0
+                let signature = NowayJobPollingPolicy.signature(
+                    status: dto.status, phase: dto.phase, progress: dto.progress,
+                    processingProgress: dto.processingProgress,
+                    sceneID: dto.scene?.id, error: dto.error)
+                if signature != lastSignature {
+                    lastSignature = signature
+                    lastChange = .now
+                } else if policy.isStalled(unchangedFor: lastChange.duration(to: .now)) {
+                    guard pollingGenerations[jobID] == generation else { return }
+                    markUnresponsive(jobID: jobID, error: NowayLocalized(
+                        "The server has not reported progress. Check your connection and retry."))
+                    return
+                }
             } catch where Self.isCancellation(error) {
                 return
             } catch {
                 failures += 1
-                if failures >= maxConsecutiveFailures {
+                if policy.exhausted(afterFailures: failures) {
                     guard pollingGenerations[jobID] == generation else { return }
-                    if let index = jobs.firstIndex(where: { $0.id == jobID }) {
-                        jobs[index].status = "connectionLost" // retry observes this job, never resubmits
-                        jobs[index].error = message(for: error)
-                        revisions[jobID, default: 0] += 1
-                    }
-                    persistJobs()
+                    markUnresponsive(jobID: jobID, error: message(for: error))
                     return
                 }
             }
-            let delay = pollDelays[min(step, pollDelays.count - 1)]
+            let delay = policy.pollDelay(afterSuccesses: step)
             step += 1
             do { try await Task.sleep(for: delay) } catch { return }
         }
+    }
+
+    /// Stops an active job from spinning while keeping its id and source, so
+    /// Retry resumes observing the same server job instead of submitting again.
+    private func markUnresponsive(jobID: String, error: String) {
+        if let index = jobs.firstIndex(where: { $0.id == jobID }) {
+            jobs[index].status = "connectionLost"
+            jobs[index].error = error
+            revisions[jobID, default: 0] += 1
+        }
+        persistJobs()
     }
 
     private func consume(_ dto: NowayJobDTO, jobID: String, generation: Int,

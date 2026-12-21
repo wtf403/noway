@@ -213,16 +213,22 @@ struct NowayAppleSignIn: View {
             }
             .id(scheme)
             .frame(height: 50)
-            if busy {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(NowayLocalized("Signing in…"))
-            } else if let notice = flow.notice {
-                Text(NowayLocalized(notice))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+            // Reserve the status line at all times. Otherwise the spinner or
+            // notice changes the block's height and the flexible artwork above
+            // it shrinks, shifting the whole illustration up on the first tap.
+            ZStack {
+                if busy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(NowayLocalized("Signing in…"))
+                } else if let notice = flow.notice {
+                    Text(NowayLocalized(notice))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
+            .frame(height: 16)
         }
     }
 }

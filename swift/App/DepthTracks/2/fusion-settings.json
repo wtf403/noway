@@ -1,0 +1,11 @@
+{
+  "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+  "fps": 30.0,
+  "window": 15,
+  "depthDelta": 0.05,
+  "foregroundThreshold": 0.24,
+  "mask": null,
+  "inpaint": false,
+  "depthVideo": "App/DepthTracks/2/depth.mp4",
+  "pipelineVersion": 2
+}

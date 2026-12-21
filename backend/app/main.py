@@ -9,7 +9,7 @@ from typing import AsyncIterator, Optional
 import anyio
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
@@ -33,6 +33,8 @@ from .service import JobService
 
 logger = logging.getLogger("noway")
 TICK_SECONDS = 0.25
+#: Methods the app uses that the read-only default CORS policy does not allow.
+_APP_METHODS = ("DELETE", "POST", "OPTIONS")
 
 
 @asynccontextmanager
@@ -64,6 +66,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         while True:
             try:
                 service.tick()
+                # Removed clips are purged once their restore deadline passes.
+                service.purge_trash()
             except Exception:  # pragma: no cover - keep the simulator alive
                 logger.exception("Job simulation failed")
             await anyio.sleep(TICK_SECONDS)
@@ -111,6 +115,34 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         response = await call_next(request)
         response.headers[CONTRACT_HEADER] = str(contract.served)
         return response
+
+    @app.middleware("http")
+    async def allow_app_methods(request: Request, call_next):
+        """The app removes and restores clips, but the default CORS policy is
+        read-only. Only a request from an allowed origin is answered for
+        DELETE/POST; everything else goes through unchanged."""
+        origin = request.headers.get("origin", "")
+        if request.method in _APP_METHODS and origin in settings.cors_origins:
+            if request.method == "OPTIONS":
+                wanted = request.headers.get("access-control-request-method", "GET")
+                if wanted not in _APP_METHODS:
+                    # A read preflight keeps the default read-only policy's
+                    # answer; only the app's write methods are added here.
+                    return await call_next(request)
+                return Response(
+                    status_code=204,
+                    headers={
+                        "Access-Control-Allow-Origin": origin,
+                        "Access-Control-Allow-Methods": "GET, HEAD, POST, DELETE",
+                        "Access-Control-Allow-Headers": f"Range, {CONTRACT_HEADER}, Content-Type, Accept",
+                        "Access-Control-Max-Age": "600",
+                    },
+                )
+            response = await call_next(request)
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+            return response
+        return await call_next(request)
 
     app.state.settings = settings
     app.include_router(worker_router)

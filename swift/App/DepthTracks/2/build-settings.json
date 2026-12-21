@@ -1,0 +1,12 @@
+{
+  "sourceSHA256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+  "fps": 30.0,
+  "seconds": null,
+  "longEdge": null,
+  "inputSize": 518,
+  "device": "mps",
+  "depthBackend": "vda",
+  "depthModel": "video-depth-anything-vits",
+  "depthMode": "streaming",
+  "pipelineVersion": 2
+}

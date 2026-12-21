@@ -1,0 +1,26 @@
+{% extends "sqladmin/base.html" %}
+{% macro navigation() %}
+<a class="nw-brand" href="{{ url_for('admin:index') }}"><img src="{{ url_for('admin:statics', path='noway-icon.png') }}" width="40" height="40" alt=""><span>Noway<small>Administration</small></span></a>
+<nav class="nw-links" aria-label="Admin navigation">
+  <div class="nw-label">Workspace</div>
+  {% for view in admin.views %}
+  {% if view.is_visible(request) and view.is_accessible(request) %}
+  {% set target = url_for('admin:list', identity=view.identity) if view.is_model else url_for('admin:view-' ~ view.identity) %}
+  <a href="{{ target }}" {% if request.url.path.startswith(target.path) %}aria-current="page"{% endif %}><i class="{{ view.icon }}" aria-hidden="true"></i>{{ view.name_plural if view.is_model else view.name }}</a>
+  {% endif %}
+  {% endfor %}
+</nav>
+<div class="nw-nav-footer"><span>Read-only console</span><a href="{{ url_for('admin:logout') }}">Sign out</a></div>
+{% endmacro %}
+{% block body %}
+<div class="nw-shell">
+  <aside class="nw-sidebar">{{ navigation() }}</aside>
+  <header class="nw-mobile-bar"><button type="button" class="nw-menu-button" aria-label="Open navigation" aria-controls="nw-navigation" aria-expanded="false">☰</button><a href="{{ url_for('admin:index') }}"><img src="{{ url_for('admin:statics', path='noway-icon.png') }}" width="30" height="30" alt="">Noway <span>Admin</span></a></header>
+  <dialog id="nw-navigation" class="nw-drawer" aria-label="Navigation"><button type="button" class="nw-close" aria-label="Close navigation">×</button>{{ navigation() }}</dialog>
+  <main class="nw-main" id="main-content">
+    {% block content_header %}{% if title %}<div class="nw-page-heading"><span>Noway workspace</span><h1>{{ title }}</h1>{% if subtitle %}<p>{{ subtitle }}</p>{% endif %}</div>{% endif %}{% endblock %}
+    <div class="nw-content">{% block content %}{% endblock %}{% block flash %}{% include 'sqladmin/flash.html' %}{% endblock %}</div>
+  </main>
+</div>
+{% endblock %}
+{% block tail %}{{ super() }}<script defer src="{{ url_for('admin:statics', path='noway_admin.js') }}"></script>{% endblock %}

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import secrets
 import shutil
 import sqlite3
 import string
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, Iterable, Optional, Tuple
@@ -31,6 +32,13 @@ STATUS_CANCELLED = "cancelled"
 
 PIPELINES = {"depth-video-v1": ("vda-depth-v1", "dav2-depth-v1"), "splat-video-v1": ("sharp-splat-v1",)}
 DEFAULT_PIPELINE = {"depth-video-v1": "vda-depth-v1", "splat-video-v1": "sharp-splat-v1"}
+
+#: Original-video handoff: the worker returns the uploaded MP4 unchanged. This
+#: is an explicitly labelled mock of the transport, never a model result.
+MP4_FORMAT = "mp4-v1"
+MP4_PASSTHROUGH = "mp4-passthrough-v1"
+PIPELINES[MP4_FORMAT] = (MP4_PASSTHROUGH,)
+DEFAULT_PIPELINE[MP4_FORMAT] = MP4_PASSTHROUGH
 
 # Magic-byte signatures for common phone/camera containers.
 _MP4_BRANDS = {
@@ -86,6 +94,15 @@ class JobRecord:
     updated_at: str
     ready_at: Optional[str]
     finished_at: Optional[str]
+    #: Set while the clip is removed in the app; it is hidden until restored
+    #: or purged. Appended last to match the columns' order in SELECT *.
+    deleted_at: Optional[str] = None
+    restore_deadline: Optional[str] = None
+    #: Dispatcher bookkeeping; never part of the client contract.
+    dispatched_at: Optional[float] = None
+    next_attempt_at: Optional[float] = None
+    attempts: int = 0
+    dispatch_requested: int = 0
 
 
 @dataclass(frozen=True)
@@ -171,6 +188,8 @@ class JobService:
         self.db = database
         self.samples = samples
         self._submit_lock = threading.Lock()
+        #: Archived jobs a restore is reviving, so a purge never deletes them.
+        self._restoring: set[str] = set()
 
     # -- catalog ---------------------------------------------------------
 
@@ -227,10 +246,13 @@ class JobService:
         format: str,
         owner: Optional[str] = None,
         pipeline: Optional[str] = None,
+        access_principal: Optional[str] = None,
     ) -> Tuple[Job, bool]:
         """Create a job. Returns (job, created); an idempotent replay returns created=False."""
         if format not in SUPPORTED_FORMATS:
             raise UploadError(f"format must be one of {', '.join(SUPPORTED_FORMATS)}")
+        if format == MP4_FORMAT and not access_principal:
+            raise UploadError("Sign in before submitting an original-video job", status=401)
         captured = parse_captured_at(captured_at)
         clean_city = (city or "").strip()
         if len(clean_city) > 120:
@@ -252,6 +274,11 @@ class JobService:
             if client is not None:
                 existing = self._by_client_id(client)
                 if existing is not None:
+                    if existing.deleted_at:
+                        raise UploadError(
+                            "client_id belongs to a removed clip; restore it in the app or use a new id",
+                            status=409,
+                        )
                     if existing.format != format or getattr(existing, "pipeline", selected_pipeline) != selected_pipeline:
                         raise UploadError(
                             "client_id was already used for a different format or pipeline", status=409
@@ -325,7 +352,9 @@ class JobService:
 
     def get(self, job_id: str) -> Optional[Job]:
         record = self._find(job_id)
-        return self.to_job(record) if record else None
+        if record is None or record.deleted_at:
+            return None
+        return self.to_job(record)
 
     def owner_jobs(
         self, owner: str, statuses: Iterable[str]
@@ -340,6 +369,7 @@ class JobService:
         if not owner:
             return []
         sql = "SELECT * FROM jobs WHERE owner = ? AND seed_demo = 0"
+        sql += " AND deleted_at IS NULL"
         params: list = [owner]
         if statuses:
             sql += f" AND status IN ({', '.join('?' for _ in statuses)})"
@@ -371,6 +401,8 @@ class JobService:
         released so the worker's next heartbeat or result gets a 409.
         """
         record = self._require(job_id)
+        if record.deleted_at:
+            raise UploadError("This clip was removed", status=409)
         if record.status in (STATUS_CANCELLED,):
             return self.to_job(record)
         if record.status not in (STATUS_QUEUED, STATUS_PROCESSING):
@@ -402,6 +434,18 @@ class JobService:
         """
         demo = self.settings.demo_seconds > 0
         if self.settings.processing_mode == "external" and not demo:
+            # A lost worker should surface an actionable retry, not a silent
+            # spin. Expired leases are failed here; the dispatcher's recovery
+            # owner decides whether a job is retried under its attempt bound.
+            now = utcnow()
+            with self.db.transaction() as con:
+                con.execute(
+                    """UPDATE jobs SET status='failed',
+                       error='The worker disconnected. Retry this video.',
+                       updated_at=?, finished_at=? WHERE status='processing' AND id IN
+                       (SELECT job_id FROM worker_leases WHERE expires_at <= ?)""",
+                    (isoformat(now), isoformat(now), now.timestamp()),
+                )
             return
         now = utcnow()
         with self.db.transaction() as connection:
@@ -462,7 +506,8 @@ class JobService:
         """Demo catalog plus one scene per ready job (newest job first)."""
         scenes = self.catalog_scenes()
         rows = self._rows(
-            "SELECT * FROM jobs WHERE status = ? ORDER BY ready_at DESC, created_at DESC",
+            "SELECT * FROM jobs WHERE status = ? AND deleted_at IS NULL "
+            "ORDER BY ready_at DESC, created_at DESC",
             (STATUS_READY,),
         )
         for row in rows:
@@ -472,7 +517,9 @@ class JobService:
         return scenes
 
     def scene_by_id(self, scene_id: str) -> Optional[Scene]:
-        rows = self._rows("SELECT * FROM jobs WHERE scene_id = ?", (scene_id,))
+        rows = self._rows(
+            "SELECT * FROM jobs WHERE scene_id = ? AND deleted_at IS NULL", (scene_id,)
+        )
         if not rows:
             return None
         return self.job_scene(JobRecord(**dict(rows[0])))
@@ -484,6 +531,7 @@ class JobService:
             return []
         rows = self._rows(
             "SELECT * FROM jobs WHERE status = ? AND owner = ? AND seed_demo = 0 "
+            "AND deleted_at IS NULL "
             "ORDER BY ready_at DESC, created_at DESC",
             (STATUS_READY, owner),
         )
@@ -511,7 +559,7 @@ class JobService:
 
         seeded = []
         rows = self._rows(
-            "SELECT * FROM jobs WHERE status = ? AND seed_demo = 1 "
+            "SELECT * FROM jobs WHERE status = ? AND seed_demo = 1 AND deleted_at IS NULL "
             "ORDER BY ready_at DESC, created_at DESC",
             (STATUS_READY,),
         )
@@ -522,7 +570,7 @@ class JobService:
 
         uploaded = []
         rows = self._rows(
-            "SELECT * FROM jobs WHERE status = ? AND seed_demo = 0 "
+            "SELECT * FROM jobs WHERE status = ? AND seed_demo = 0 AND deleted_at IS NULL "
             "ORDER BY ready_at DESC, created_at DESC",
             (STATUS_READY,),
         )
@@ -553,7 +601,7 @@ class JobService:
     ) -> Share:
         """Publish a ready scene at a short link. Re-sharing a job keeps its code."""
         record = self._find(job_id)
-        if record is None:
+        if record is None or record.deleted_at:
             raise ShareError("Job not found", status=404)
         if record.status != STATUS_READY or not self.job_scene(record):
             raise ShareError("The clip is not ready to share yet", status=409)
@@ -607,7 +655,7 @@ class JobService:
             return None
         record = ShareRecord(**dict(rows[0]))
         job = self._find(record.job_id)
-        scene = self.job_scene(job) if job else None
+        scene = self.job_scene(job) if job and not job.deleted_at else None
         if scene is None:
             return None
         return Share(
@@ -625,16 +673,159 @@ class JobService:
             )
             return cursor.rowcount > 0
 
+    # -- archiving (trash) -------------------------------------------------
+    # An archived clip is hidden from every listing and share page but kept on
+    # disk, so it can be restored from the app's settings. It is never purged
+    # on a timer: only deleting its account removes it for good. The wire
+    # fields keep their historical names (`deleted_at`, `restore_deadline`,
+    # `days_left`) so installed app builds keep decoding them; the response
+    # contract marks them as archive metadata.
+
+    #: Restore deadline reported for an archived clip. It lies far beyond any
+    #: purge check, so an archive never expires while its account exists.
+    ARCHIVE_DEADLINE = "9999-12-31T23:59:59+00:00"
+
+    def remove(self, job_id: str, owner: str) -> None:
+        """Archive one of `owner`'s clips; archiving it again is harmless."""
+        owner_name = normalize_owner(owner)
+        if not owner_name:
+            raise UploadError("owner is required")
+        record = self._find(job_id)
+        if record is None or record.owner != owner_name or record.seed_demo:
+            raise KeyError(job_id)
+        if record.deleted_at:
+            return
+        now = utcnow()
+        with self.db.transaction() as connection:
+            connection.execute(
+                """
+                UPDATE jobs SET deleted_at = ?, restore_deadline = ?, updated_at = ?
+                WHERE id = ? AND deleted_at IS NULL
+                """,
+                (isoformat(now), self.ARCHIVE_DEADLINE, isoformat(now), job_id),
+            )
+            # Nothing is archived that is still running: the app's archive
+            # stops preparation exactly like a cancel, and the clip enters the
+            # archive from there.
+            connection.execute(
+                """
+                UPDATE jobs SET status = ?, progress = 0, finished_at = ?, updated_at = ?
+                WHERE id = ? AND status IN (?, ?)
+                """,
+                (STATUS_CANCELLED, isoformat(now), isoformat(now), job_id,
+                 STATUS_QUEUED, STATUS_PROCESSING),
+            )
+            # A live stream must not keep serving an archived clip, and a worker
+            # must not keep processing it.
+            connection.execute("DELETE FROM worker_leases WHERE job_id = ?", (job_id,))
+
+    def restore(self, job_id: str, owner: str) -> Job:
+        """Bring an archived clip back; restoring a kept clip is harmless."""
+        owner_name = normalize_owner(owner)
+        if not owner_name:
+            raise UploadError("owner is required")
+        record = self._find(job_id)
+        if record is None or record.owner != owner_name or record.seed_demo:
+            raise KeyError(job_id)
+        if not record.deleted_at:
+            return self.to_job(record)
+        # Only archives written before the archive became permanent carry a
+        # real deadline. Marking the restore first keeps the next purge from
+        # deleting the row while it is being revived.
+        self._restoring.add(job_id)
+        try:
+            with self.db.transaction() as connection:
+                connection.execute(
+                    "UPDATE jobs SET deleted_at = NULL, restore_deadline = NULL, updated_at = ? WHERE id = ?",
+                    (isoformat(utcnow()), job_id),
+                )
+        finally:
+            self._restoring.discard(job_id)
+        return self.to_job(self._require(job_id))
+
+    def trash(self, owner: str) -> list[tuple[Job, str, str, int]]:
+        """Archived clips of one owner, newest archive first, with their metadata."""
+        owner_name = normalize_owner(owner)
+        if not owner_name:
+            return []
+        now = utcnow()
+        rows = self._rows(
+            "SELECT * FROM jobs WHERE owner = ? AND seed_demo = 0 AND deleted_at IS NOT NULL "
+            "ORDER BY deleted_at DESC",
+            (owner_name,),
+        )
+        entries = []
+        for row in rows:
+            record = JobRecord(**dict(row))
+            if not record.deleted_at:
+                continue
+            deadline = record.restore_deadline or self.ARCHIVE_DEADLINE
+            remaining = parse_moment(deadline) - now
+            days_left = max(0, math.ceil(remaining.total_seconds() / 86400))
+            # The entry keeps the scene it had, so the app can show its cover
+            # and city while it is archived.
+            entries.append((self.to_job(replace(record, deleted_at=None)), record.deleted_at, deadline, days_left))
+        return entries
+
+    def purge_trash(self) -> int:
+        """Permanently delete archived clips past their restore deadline.
+
+        New archives never carry a real deadline, so this only clears rows
+        written by the old 30-day trash; account deletion is what removes
+        archived clips now.
+        """
+        now = isoformat(utcnow())
+        with self.db.transaction() as connection:
+            rows = connection.execute(
+                "SELECT id FROM jobs WHERE deleted_at IS NOT NULL "
+                "AND restore_deadline IS NOT NULL AND restore_deadline <= ?",
+                (now,),
+            ).fetchall()
+        removed = 0
+        for row in rows:
+            if row["id"] in self._restoring:
+                continue
+            self._purge(row["id"])
+            removed += 1
+        return removed
+
+    def _purge(self, job_id: str) -> bool:
+        """Delete one job, its upload, its result files and its shares."""
+        upload = self._rows("SELECT path FROM uploads WHERE job_id = ?", (job_id,))
+        for row in upload:
+            Path(row["path"]).unlink(missing_ok=True)
+        shutil.rmtree(self.settings.result_dir / job_id, ignore_errors=True)
+        with self.db.transaction() as connection:
+            current = connection.execute(
+                "SELECT deleted_at FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            # Only an archived job is purged here; a concurrent restore wins.
+            if current is None or not current["deleted_at"]:
+                return False
+            connection.execute("DELETE FROM uploads WHERE job_id = ?", (job_id,))
+            connection.execute("DELETE FROM worker_leases WHERE job_id = ?", (job_id,))
+            connection.execute("DELETE FROM worker_results WHERE job_id = ?", (job_id,))
+            connection.execute("DELETE FROM shares WHERE job_id = ?", (job_id,))
+            connection.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+        return True
+
     def job_scene(self, record: JobRecord) -> Optional[Scene]:
+        # A removed clip is hidden at once, whatever its status: this must come
+        # before the ready branch or a deleted worker result stays reachable.
+        if record.deleted_at:
+            return None
         results = self._rows("SELECT * FROM worker_results WHERE job_id = ?", (record.id,))
         if record.status == STATUS_READY and record.scene_id and results:
             result = results[0]
             base = f"/results/{record.id}"
+            # The MP4 passthrough returns the upload unchanged; the app must
+            # present it as a mock, never as a model result.
+            passthrough = record.format == MP4_FORMAT
             return Scene(id=record.scene_id, city=record.city, caption="Processed memory",
                          first_frame_description=describe(
                              self.settings.result_dir / record.id / result["source_file"]),
                          captured_at=record.captured_at or record.ready_at or record.created_at,
-                         is_mock=False, format=record.format,
+                         is_mock=passthrough, format=record.format,
                          manifest_url=f"{base}/{result['manifest_file']}",
                          source_url=f"{base}/{result['source_file']}", owner=record.owner)
         # Seeded demo travelers reuse bundled samples, so they render in both
@@ -688,14 +879,23 @@ class JobService:
         )
 
     def cleanup(self) -> int:
-        """Drop expired finished jobs and their uploads."""
+        """Drop expired finished jobs and their uploads.
+
+        Archived clips are skipped: they live until their account is deleted,
+        not until the job-retention cutoff.
+        """
+        try:
+            self.purge_trash()
+        except sqlite3.Error:
+            logger.exception("Trash purge failed")
         if self.settings.job_retention_days <= 0:
             return 0
         cutoff = isoformat(utcnow() - timedelta(days=self.settings.job_retention_days))
         removed = 0
         with self.db.transaction() as connection:
             rows = connection.execute(
-                "SELECT id FROM jobs WHERE finished_at IS NOT NULL AND finished_at < ?",
+                "SELECT id FROM jobs WHERE finished_at IS NOT NULL AND finished_at < ? "
+                "AND deleted_at IS NULL AND restore_deadline IS NULL",
                 (cutoff,),
             ).fetchall()
             for row in rows:
@@ -706,6 +906,9 @@ class JobService:
                     Path(upload["path"]).unlink(missing_ok=True)
                 shutil.rmtree(self.settings.result_dir / row["id"], ignore_errors=True)
                 connection.execute("DELETE FROM uploads WHERE job_id = ?", (row["id"],))
+                connection.execute("DELETE FROM worker_leases WHERE job_id = ?", (row["id"],))
+                connection.execute("DELETE FROM worker_results WHERE job_id = ?", (row["id"],))
+                connection.execute("DELETE FROM shares WHERE job_id = ?", (row["id"],))
                 connection.execute("DELETE FROM jobs WHERE id = ?", (row["id"],))
                 removed += 1
         return removed

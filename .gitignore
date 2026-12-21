@@ -42,3 +42,6 @@ xcuserdata/
 # Generated artifacts and research run output
 outputs/
 research/runs/
+
+# Media too large for the GitHub file-size limit
+swift/App/Onboarding/deovr-ikuce5-first-60s.mp4

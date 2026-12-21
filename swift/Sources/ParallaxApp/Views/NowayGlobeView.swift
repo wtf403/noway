@@ -225,6 +225,10 @@ struct NowayGlobeView: View {
                 )
                 .ignoresSafeArea()
                 .opacity(globeOpacity)
+                // A barely visible settle while the globe fades in over the
+                // map, so the handover reads as one surface resolving rather
+                // than a quick shift between two.
+                .scaleEffect(1 + (1 - globeOpacity) * 0.008)
                 .allowsHitTesting(showingGlobe)
                 .accessibilityHidden(!showingGlobe)
             }
@@ -515,7 +519,7 @@ struct NowayGlobeView: View {
     private func firstGlobeFrame() {
         guard globeMounted, !showingGlobe else { return }
         showingGlobe = true
-        withAnimation(reduceMotion ? nil : .easeOut(duration:0.18)) { globeOpacity = 1 }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration:0.32)) { globeOpacity = 1 }
         applyDeferredLocation()
     }
 
@@ -524,7 +528,7 @@ struct NowayGlobeView: View {
         handoff = nil
         transitionID = UUID()
         if globeOpacity != 1 {
-            withAnimation(reduceMotion ? nil : .easeOut(duration:0.18)) { globeOpacity = 1 }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration:0.32)) { globeOpacity = 1 }
         }
     }
 
@@ -541,7 +545,7 @@ struct NowayGlobeView: View {
     private func finishHandoff(_ id: UUID) {
         guard showingGlobe, handoff?.id == id else { return }
         transitionID = id
-        withAnimation(reduceMotion ? nil : .easeOut(duration:0.18),completionCriteria:.logicallyComplete) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration:0.32),completionCriteria:.logicallyComplete) {
             globeOpacity = 0
         } completion: {
             guard transitionID == id else { return }

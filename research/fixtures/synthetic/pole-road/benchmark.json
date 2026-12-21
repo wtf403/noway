@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "source": "synthetic",
+  "captures": [
+    {
+      "capture": "0.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "1.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "2.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "3.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "4.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "5.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "6.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "7.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "8.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "9.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "10.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "11.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "12.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "13.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "14.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "15.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "16.bgra",
+      "nonblack": 1.0
+    },
+    {
+      "capture": "17.bgra",
+      "nonblack": 1.0
+    }
+  ]
+}

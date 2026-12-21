@@ -116,12 +116,20 @@ public enum NowayUploadOrigin {
         case ("GET", 2): return p == ["v1","jobs"] && (c.queryItems ?? []).allSatisfy { ["owner","status"].contains($0.name) }
         case ("GET", 3):
             if p == ["v1","me","scenes"] { return (c.queryItems ?? []).allSatisfy { $0.name == "owner" } }
+            if p == ["v1","me","trash"] { return (c.queryItems ?? []).map(\.name) == ["owner"] }
             return queryOK && (p.starts(with: ["v1","jobs"]) || p.starts(with: ["v1","scenes"]) || p[0] == "results")
         case ("HEAD", 3): return queryOK && p[0] == "results"
         case ("GET", 4): return queryOK && p.starts(with: ["v1","jobs"]) && p[3] == "events"
         case ("POST", 2): return queryOK && (p == ["v1","jobs"] || p == ["v1","shares"])
-        case ("POST", 4): return queryOK && p.starts(with: ["v1","jobs"]) && p[3] == "cancel"
-        case ("DELETE", 3): return queryOK && p.starts(with: ["v1","shares"])
+        case ("POST", 4):
+            guard p.starts(with: ["v1","jobs"]) else { return false }
+            if p[3] == "cancel" { return queryOK }
+            // Restoring one clip: POST /v1/jobs/<id>/restore?owner=<install id>.
+            return p[3] == "restore" && (c.queryItems ?? []).map(\.name) == ["owner"]
+        // Archiving one clip: DELETE /v1/jobs/<id>?owner=<install id>.
+        case ("DELETE", 3): return p.starts(with: ["v1","jobs"])
+            ? (c.queryItems ?? []).map(\.name) == ["owner"]
+            : queryOK && p.starts(with: ["v1","shares"])
         default: return false
         }
     }

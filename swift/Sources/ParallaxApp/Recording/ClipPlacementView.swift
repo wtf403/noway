@@ -22,6 +22,8 @@ struct ClipPlace: Equatable {
 struct ClipPlacementView: View {
     let clipURL: URL
     let store: NowayProcessingStore
+    var onboarding: NowayOnboardingStore? = nil
+    var onSubmitted: (String) -> Void = { _ in }
     var onDone: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
@@ -58,6 +60,9 @@ struct ClipPlacementView: View {
         }
         .preferredColorScheme(.dark)
         .tint(.gray)
+        .guidedStep(onboarding?.step == .placement ? .placement : nil,
+                    target: canQueue ? .send : nil,
+                    hint: submitting ? "" : canQueue ? "Send for processing" : "Choose a place")
         .task { await prepare() }
         .onDisappear { resolveTask?.cancel() }
         .alert(NowayLocalized("You sure you want to exit?"), isPresented: $confirmExit) {
@@ -187,6 +192,7 @@ struct ClipPlacementView: View {
                 .disabled(!canQueue)
                 .accessibilityIdentifier("noway.recording.queue")
                 .accessibilityLabel(queueLabel)
+                .guideTarget(.send)
             }
 
             if lookupFailed {
@@ -337,10 +343,11 @@ struct ClipPlacementView: View {
         defer { submitting = false }
 
         let jobID = await store.submit(videoURL: clipURL, city: placeName)
-        guard jobID != nil else {
+        guard let jobID else {
             submitError = store.error ?? NowayLocalized("Could not send the clip.")
             return
         }
+        onSubmitted(jobID)
         withAnimation(.easeOut(duration: 0.25)) { submitted = true }
         try? await Task.sleep(for: .seconds(1.1))
         onDone()

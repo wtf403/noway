@@ -2,6 +2,34 @@
 import SwiftUI
 import UIKit
 
+@MainActor
+@Observable
+final class NowaySampleArchive {
+    static let shared = NowaySampleArchive()
+    private let storageKey = "noway.archivedSamples"
+    private(set) var entries: [String: Date]
+
+    private init() {
+        entries = UserDefaults.standard.data(forKey: storageKey)
+            .flatMap { try? JSONDecoder().decode([String: Date].self, from: $0) } ?? [:]
+    }
+
+    func archive(_ key: String) {
+        entries[key] = entries[key] ?? .now
+        persist()
+    }
+
+    func restore(_ key: String) {
+        entries[key] = nil
+        persist()
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+}
+
 /// Stored preferences shared by the Noway settings screen.
 enum NowayPreferences {
     enum Key {
@@ -16,6 +44,11 @@ enum NowayPreferences {
         static let language = NowayLanguage.preferenceKey
         static let clientID = "noway.clientID"
         static let memoryNudges = "noway.memoryNudgesEnabled"
+        /// Developer setting: show the bundled sample clips in the gallery.
+        static let loadMockVideos = "noway.loadMockVideos"
+        /// Developer setting: ask for the explicit mock MP4 passthrough
+        /// pipeline instead of the service's default capture format.
+        static let mockMP4Capture = "noway.mockMP4Capture"
     }
 
     /// Range the parallax strength slider and playback both honour.
@@ -89,6 +122,12 @@ enum NowayPreferences {
         let generated = UUID().uuidString
         UserDefaults.standard.set(generated, forKey: Key.clientID)
         return generated
+    }
+
+    /// Developer switch for the explicit mock MP4 capture. The server still
+    /// decides whether it accepts `mp4-v1`: the app only asks for it.
+    static var mockMP4Capture: Bool {
+        UserDefaults.standard.bool(forKey: Key.mockMP4Capture)
     }
 
     @MainActor

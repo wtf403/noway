@@ -9,6 +9,8 @@ struct DeveloperSettingsView: View {
     @AppStorage(NowayPreferences.Key.parallaxStrength) private var parallaxStrength = 1.0
     @AppStorage(NowayPreferences.Key.apiBaseURL) private var apiBaseURLOverride = ""
     @AppStorage(NowayPreferences.Key.memoryNudges) private var memoryNudgesEnabled = false
+    @AppStorage(NowayPreferences.Key.loadMockVideos) private var loadMockVideos = false
+    @AppStorage(NowayPreferences.Key.mockMP4Capture) private var mockMP4Capture = false
     @State private var serviceURL = ""
     @State private var urlError: String?
     @State private var probe = NowayServiceHealthProbe()
@@ -26,9 +28,11 @@ struct DeveloperSettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
+                    librarySection
                     arSection
                     notificationsSection
                     serviceSection
+                    onboardingSection
                     #if DEBUG
                     diagnosticsSection
                     #endif
@@ -93,6 +97,56 @@ struct DeveloperSettingsView: View {
                 .padding(.vertical, 10)
             }
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        }
+    }
+
+    /// Loads the bundled sample clips into the gallery, for checking the UI
+    /// without a server or a real capture.
+    private var librarySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(NowayLocalized("Library"))
+            VStack(alignment: .leading, spacing: 0) {
+                Toggle(isOn: $loadMockVideos) {
+                    Label(NowayLocalized("Load mock videos"), systemImage: "film.stack")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("settings.loadMockVideos")
+                NowayText("Adds the bundled sample clips to the gallery. They are demos, not your videos.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                Divider()
+                Toggle(isOn: $mockMP4Capture) {
+                    Label(NowayLocalized("Mock MP4 capture"), systemImage: "film")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("settings.mockMP4Capture")
+                NowayText("Uploads new clips as an ordinary MP4 through the mock passthrough pipeline when signed in. The server must support mp4-v1; otherwise the upload is refused. It is not a spatial result.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        }
+    }
+
+    private var onboardingSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(NowayLocalized("Onboarding"))
+            Button {
+                NowayOnboardingStore.shared.restart()
+                dismiss()
+            } label: {
+                Label(NowayLocalized("Replay onboarding"), systemImage: "view.3d")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.glass)
+            .accessibilityIdentifier("settings.replayOnboarding")
         }
     }
 

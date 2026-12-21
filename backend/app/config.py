@@ -27,6 +27,11 @@ DEFAULT_DEMO_SECONDS = 0.0
 #: Finished jobs (and their uploads) are pruned after this many days.
 DEFAULT_JOB_RETENTION_DAYS = 7
 
+#: Legacy trash retention. Archived clips no longer expire: they are kept
+#: until their account is deleted. The value still bounds the purge of
+#: archives written by older backends that carried a real deadline.
+DEFAULT_TRASH_RETENTION_DAYS = 30
+
 #: Guard against a client flooding POST /v1/jobs.
 DEFAULT_MAX_JOBS = 200
 
@@ -38,6 +43,11 @@ DEFAULT_WEB_ROOT = BACKEND_ROOT.parent / "www"
 
 SPLAT_FORMAT = "splat-video-v1"
 DEPTH_FORMAT = "depth-video-v1"
+#: Original-video handoff. It is not part of the always-supported spatial
+#: formats: it is enabled only by an explicit capture setting, so nothing is
+#: advertised (or claimable) until a worker for it is deployed.
+MP4_FORMAT = "mp4-v1"
+MP4_PASSTHROUGH = "mp4-passthrough-v1"
 SUPPORTED_FORMATS = (SPLAT_FORMAT, DEPTH_FORMAT)
 
 
@@ -51,6 +61,7 @@ class Settings:
     processing_seconds: float = DEFAULT_PROCESSING_SECONDS
     demo_seconds: float = DEFAULT_DEMO_SECONDS
     job_retention_days: int = DEFAULT_JOB_RETENTION_DAYS
+    trash_retention_days: int = DEFAULT_TRASH_RETENTION_DAYS
     max_jobs: int = DEFAULT_MAX_JOBS
     share_base_url: str = DEFAULT_SHARE_BASE_URL
     web_root: Path = DEFAULT_WEB_ROOT
@@ -58,11 +69,28 @@ class Settings:
     processing_mode: str = "mock"
     worker_token: str = field(default="", repr=False)
     admin_token: str = field(default="", repr=False)
+    #: Dispatcher is a separate controller process and never launches by default.
+    dispatch_command: str = ""
+    dispatch_max_concurrent: int = 1
+    dispatch_max_attempts: int = 2
     lease_seconds: int = 900
     max_result_bytes: int = 2 * 1024 * 1024 * 1024
     max_result_files: int = 10000
     validation_timeout: int = 120
     cors_origins: tuple[str, ...] = ("http://127.0.0.1:8766", "http://localhost:8766")
+
+    #: What the app should capture with. Empty means "not advertised": the
+    #: app keeps its historical default. Only set this once a worker that can
+    #: actually process that format is deployed, so a phone never uploads a
+    #: format nothing will claim.
+    capture_pipeline: str = ""
+
+    @property
+    def enabled_formats(self) -> tuple[str, ...]:
+        """Formats this deployment accepts; MP4 only with explicit capture."""
+        if self.capture_pipeline == MP4_PASSTHROUGH:
+            return (*SUPPORTED_FORMATS, MP4_FORMAT)
+        return SUPPORTED_FORMATS
 
     @property
     def result_dir(self) -> Path:
@@ -77,6 +105,20 @@ class Settings:
             raise ValueError("Worker limits must be positive")
         if self.demo_seconds < 0:
             raise ValueError("NOWAY_DEMO_SECONDS must not be negative")
+        if self.capture_pipeline:
+            # Imported here, not at module load: service imports this module.
+            from .service import PIPELINES
+
+            known = {p for pipelines in PIPELINES.values() for p in pipelines}
+            if self.capture_pipeline not in known:
+                raise ValueError("capture_pipeline must be a known pipeline")
+            if self.capture_pipeline == MP4_PASSTHROUGH and (
+                    self.processing_mode != "external" or self.demo_seconds):
+                raise ValueError("MP4 passthrough requires external non-demo processing")
+        if not (1 <= self.dispatch_max_concurrent <= 4 and 1 <= self.dispatch_max_attempts <= 5):
+            raise ValueError("Dispatcher limits must be within 1..4 concurrent and 1..5 attempts")
+        if self.dispatch_command and self.processing_mode != "external":
+            raise ValueError("NOWAY_DISPATCH_COMMAND requires external processing mode")
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Settings":
@@ -97,8 +139,12 @@ class Settings:
         state_dir = path("NOWAY_STATE_DIR", defaults.state_dir)
         return cls(
             processing_mode=env.get("NOWAY_PROCESSING_MODE", "mock"),
+            capture_pipeline=env.get("NOWAY_CAPTURE_PIPELINE", ""),
             worker_token=env.get("NOWAY_WORKER_TOKEN", ""),
             admin_token=env.get("NOWAY_ADMIN_TOKEN", ""),
+            dispatch_command=env.get("NOWAY_DISPATCH_COMMAND", ""),
+            dispatch_max_concurrent=number("NOWAY_DISPATCH_MAX_CONCURRENT", 1, int),
+            dispatch_max_attempts=number("NOWAY_DISPATCH_MAX_ATTEMPTS", 2, int),
             lease_seconds=number("NOWAY_LEASE_SECONDS", 900, int),
             max_result_bytes=number("NOWAY_MAX_RESULT_BYTES", 2 * 1024 * 1024 * 1024, int),
             validation_timeout=number("NOWAY_VALIDATION_TIMEOUT", 120, int),
@@ -117,6 +163,9 @@ class Settings:
             ),
             job_retention_days=number(
                 "NOWAY_JOB_RETENTION_DAYS", defaults.job_retention_days, int
+            ),
+            trash_retention_days=number(
+                "NOWAY_TRASH_RETENTION_DAYS", defaults.trash_retention_days, int
             ),
             max_jobs=number("NOWAY_MAX_JOBS", defaults.max_jobs, int),
             share_base_url=(

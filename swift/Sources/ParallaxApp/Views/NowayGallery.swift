@@ -119,24 +119,13 @@ struct NowayMemory: Identifiable, Sendable {
                  isSample: true, key: "sample:depth:\(asset.id)")
         }
         if let root = Bundle.main.resourceURL {
-            // Plain MP4s bundled in FeedVideos (including subfolders such as
-            // Travel). A numbered sample is skipped only when the depth or
-            // splat entries above already include it: 3, 4 and 5 have no such
-            // entry, so skipping all of 1...5 would silently drop them.
             let feedRoot = root.appendingPathComponent("FeedVideos")
-            if let enumerator = FileManager.default.enumerator(
+            if let entries = try? FileManager.default.contentsOfDirectory(
                 at: feedRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
             ) {
                 var videos: [(url: URL, sample: String?)] = []
-                for case let url as URL in enumerator where url.pathExtension.lowercased() == "mp4" {
-                    let relative = url.standardizedFileURL.pathComponents
-                        .dropFirst(feedRoot.standardizedFileURL.pathComponents.count)
-                    // A top-level numbered clip is a sample, whose verified
-                    // city is known; it is skipped only when the depth or
-                    // splat entries above already show it.
-                    let number = relative.count == 1
-                        ? Int(url.deletingPathExtension().lastPathComponent)
-                        : nil
+                for url in entries where ["1.mp4", "2.mp4", "3.mp4", "5.mp4"].contains(url.lastPathComponent) {
+                    let number = Int(url.deletingPathExtension().lastPathComponent)
                     if let number, memories.contains(where: { $0.number == String(number) }) {
                         continue
                     }
@@ -271,6 +260,8 @@ struct NowayGallery: View {
     /// Shared between the map card and the viewer so the card zooms into the
     /// feed instead of cutting to it.
     @State private var savedClip: SavedClip?
+    /// A clip removed from a grid card's menu, waiting for confirmation.
+    @State private var contextRemoval: RemovalTarget?
     /// A finished recording waiting for the recorder cover to dismiss before
     /// its confirmation sheet is presented.
     @State private var pendingSavedClip: SavedClip?
@@ -280,6 +271,8 @@ struct NowayGallery: View {
     /// The last completion already handled, so one finish is offered once.
     @State private var handledCompletion: String?
     @State private var camera = false
+    @State private var onboarding = NowayOnboardingStore.shared
+    @State private var onboardingScene = NowayOnboardingSceneCache.shared
     /// Prepares the camera while the bottom pull reveals it, so opening does
     /// not start from a cold session. Recording still starts in the recorder.
     @State private var cameraPrewarm: ClipRecorderModel?
@@ -330,17 +323,7 @@ struct NowayGallery: View {
     /// Re-arms only after the scroll leaves the bottom, so dismissing the
     /// camera does not immediately reopen it.
     @State private var galleryBottomArmed = true
-    /// Incremented when a pull reaches the bottom, to fire the haptic feedback.
-    @State private var galleryCameraTick = 0
-    /// Incremented as the bottom camera hint appears and gets tense.
-    @State private var galleryHintTick = 0
-    /// The camera hint's stages already announced during the current pull.
-    @State private var galleryHintAnnounced = false
-    @State private var galleryTensionAnnounced = false
-    @State private var galleryTensionTick = 0
-    /// Incremented once when the pull crosses the commit threshold, for the
-    /// single haptic at the middle of the screen.
-    @State private var galleryCommitTick = 0
+    /// Whether the pull crossed the commit threshold during this drag.
     @State private var galleryCommitAnnounced = false
     /// The tested threshold logic behind the pull (see `CameraPullDecision`).
     @State private var galleryCameraPull = CameraPullDecision(screenHeight: 0)
@@ -351,7 +334,8 @@ struct NowayGallery: View {
     @State private var galleryContentHeight: CGFloat = 0
     @State private var galleryViewportHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(NowayPreferences.Key.haptics) private var hapticsEnabled = true
+    /// Developer setting: show the bundled sample clips in the gallery.
+    @AppStorage(NowayPreferences.Key.loadMockVideos) private var loadMockVideos = false
     @FocusState private var searchFocused: Bool
 
     init(onSignOut: @escaping () -> Void = {}) {
@@ -368,7 +352,8 @@ struct NowayGallery: View {
     /// only in the explicit DEBUG preview entry point.
     private var memories: [NowayMemory] {
         let overrides = NowayCityOverrides.decode(cityOverrideData)
-        return (sampleMemories + store.myScenes.map(NowayMemory.init(processed:))).map { memory in
+        return (sampleMemories.filter { NowaySampleArchive.shared.entries[$0.stableKey] == nil }
+                + store.myScenes.map(NowayMemory.init(processed:))).map { memory in
             var updated = memory
             updated.recordedLocation = recordedLocations[memory.video]
             if let city = overrides[memory.stableKey] {
@@ -436,12 +421,28 @@ struct NowayGallery: View {
         if let encoded = try? JSONEncoder().encode(updated) { favoriteData = encoded }
     }
 
+    private var onboardingResultKey: String? {
+        guard onboarding.awaitsResultHint, let jobID = onboarding.jobID,
+              let job = store.jobs.first(where: { $0.id == jobID }), job.isReady,
+              let scene = store.myScenes.first(where: { $0.id == job.sceneID }) else { return nil }
+        return scene.stableKey
+    }
+
+    private var finishingGuideTarget: GuideTarget? {
+        guard screen == .gallery, !searching, presentationState.isEmpty else { return nil }
+        if onboardingResultKey != nil { return .result }
+        if onboarding.showsProcessingHint { return .processing }
+        return nil
+    }
+
     /// Offers to share a scene that just finished processing in this session.
     /// Scenes restored at launch are not re-offered.
     private func offerShareForCompletion() {
         guard let id = store.lastCompletedSceneID, id != handledCompletion,
               let scene = store.scenes.first(where: { $0.id == id }) else { return }
         handledCompletion = id
+        if onboarding.awaitsResultHint,
+           store.jobs.contains(where: { $0.id == onboarding.jobID && $0.sceneID == id }) { return }
         shareAfterProcessing = NowayMemory(processed: scene)
     }
 
@@ -670,7 +671,7 @@ struct NowayGallery: View {
             } else {
                 camera = true
             }
-        }, onSkip: { skippedFirstVideo = true })
+        }, onSkip: { skippedFirstVideo = true }, allowsSkipping: !onboarding.isActive)
     }
 
     @ViewBuilder private func galleryLead(size: CGSize) -> some View {
@@ -695,6 +696,10 @@ struct NowayGallery: View {
             } else {
                 firstVideoPanel(for: state)
             }
+        } else if state == .processing && months.isEmpty && !favoritesOnly {
+            // The first clip is being prepared: say so in the body instead of
+            // leaving an empty screen under the running header.
+            processingBody
         } else {
             let hasDraft = state == .savedOnDevice && !favoritesOnly
             let hasCarousel = !carouselMemories.isEmpty
@@ -715,6 +720,39 @@ struct NowayGallery: View {
                 }
             }
         }
+    }
+
+    /// The waiting state for a first clip: what is happening, its own frame,
+    /// and a way to watch something else meanwhile.
+    private var processingBody: some View {
+        VStack(spacing: 16) {
+            Group {
+                if let source = processingSource {
+                    NowayNoticePoster(source: source)
+                        .frame(width: 128, height: 170)
+                        .clipShape(.rect(cornerRadius: 24))
+                } else {
+                    Image(systemName: "film.stack")
+                        .font(.system(size: 44, weight: .light))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityHidden(true)
+            NowayText("Preparing your clip")
+                .font(.title.bold())
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            NowayText("It keeps preparing in the background.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .accessibilityElement(children: .contain)
     }
 
     private func galleryScroll(size: CGSize) -> some View {
@@ -788,7 +826,6 @@ struct NowayGallery: View {
                 // so the rubber band only fills in for drags it missed.
                 if !galleryCameraDragActive {
                     galleryBottomPull = galleryCanPullToCamera ? pull : 0
-                    announceGalleryStages(pull: pull)
                 }
                 galleryPeakBottomPull = max(galleryPeakBottomPull, pull)
             } else {
@@ -804,8 +841,6 @@ struct NowayGallery: View {
                     galleryDragging = true
                     galleryPullStart = lastBottomOverscroll
                     galleryPeakBottomPull = 0
-                    galleryHintAnnounced = false
-                    galleryTensionAnnounced = false
                 }
             case .idle:
                 // Releasing the finger-ended pull: its own onEnded decides.
@@ -818,8 +853,6 @@ struct NowayGallery: View {
                 galleryDragging = false
                 galleryBottomPull = 0
                 galleryPeakBottomPull = 0
-                galleryHintAnnounced = false
-                galleryTensionAnnounced = false
                 // The camera opens only from the finger-tracked pull, which
                 // owns the commit. The rubber band just settles the hint, so
                 // a release can never open it twice or after a cancel.
@@ -867,7 +900,6 @@ struct NowayGallery: View {
                         let crossed = galleryCameraPull.update(pull: pull)
                         if crossed {
                             galleryCommitAnnounced = true
-                            galleryCommitTick += 1
                         }
                     }
                     .onEnded { _ in
@@ -875,22 +907,9 @@ struct NowayGallery: View {
                         endGalleryCameraDrag()
                         guard commit else { return }
                         galleryBottomArmed = false
-                        galleryCameraTick += 1
                         openCameraFromGalleryBottom()
                     }
             )
-            .sensoryFeedback(.impact(weight: .heavy), trigger: galleryCameraTick) { _, _ in
-                hapticsEnabled
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: galleryHintTick) { _, _ in
-                hapticsEnabled
-            }
-            .sensoryFeedback(.impact(weight: .heavy), trigger: galleryTensionTick) { _, _ in
-                hapticsEnabled
-            }
-            .sensoryFeedback(.impact(weight: .medium), trigger: galleryCommitTick) { _, _ in
-                hapticsEnabled
-            }
             .scrollEdgeEffectHidden(true, for: .top)
             .safeAreaBar(edge: .top, spacing: 0) {
                 header.anchorPreference(key: GallerySyncLayoutKey.self, value: .bounds) { [.header: $0] }
@@ -927,6 +946,24 @@ struct NowayGallery: View {
         .animation(searchAnimation, value: searching)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .tint(.gray)
+        .guidedStep(onboarding.isActive && screen == .gallery && !searching ? onboarding.step : nil,
+                    target: onboarding.usesPanorama ? .camera : .draft,
+                    hint: onboarding.usesPanorama ? "Open the camera" :
+                        "Open your saved take")
+        .guidedStep(finishingGuideTarget == nil ? nil : .completed,
+                    target: finishingGuideTarget,
+                    hint: finishingGuideTarget == .result ? "View your video" : "Processing video")
+        .task(id: finishingGuideTarget) {
+            guard let target = finishingGuideTarget else { return }
+            do { try await Task.sleep(for: .seconds(target == .processing ? 5 : 8)) }
+            catch { return }
+            if target == .processing { onboarding.dismissProcessingHint() }
+            else { onboarding.dismissResultHint() }
+        }
+        .task(id: onboarding.usesPanorama) {
+            if onboarding.usesPanorama { await onboardingScene.prepare() }
+            else { onboardingScene.cancel() }
+        }
         .fullScreenCover(item: $opened, onDismiss: { mapOpenedMemoryID = nil }) { memory in
             let fromMap = mapOpenedMemoryID == memory.id
             let memories = viewerMemories(opened: memory)
@@ -935,6 +972,8 @@ struct NowayGallery: View {
             let pages = fromMap ? [memory] + memories.filter { $0.id != memory.id } : memories
             NowayViewer(memories: pages, startAt: memory.id, selection: memory.id,
                         favorites: favorites, toggleFavorite: toggleFavorite,
+                        removeMemory: archiveMemory,
+                        archiveTarget: removalTarget(for:),
                         onDismissed: { coverDismissing = false })
         }
         .fullScreenCover(isPresented: $camera, onDismiss: {
@@ -945,8 +984,10 @@ struct NowayGallery: View {
                 savedClip = pending
             }
         }) {
-            ClipRecorderView(warmedModel: cameraPrewarm, destination: store.privateRecordingDirectory) { url in
+            ClipRecorderView(warmedModel: cameraPrewarm, onboarding: onboarding,
+                             destination: store.privateRecordingDirectory) { url in
                 guard store.containsPrivateRecording(url) else { return }
+                if onboarding.usesPanorama { onboarding.captured(url) }
                 // The clip is saved either way; the next screen picks its place
                 // and only uploads when preparation is enabled.
                 latestLocalCapture = url
@@ -958,14 +999,22 @@ struct NowayGallery: View {
             .preferredColorScheme(.dark)
         }
         .sheet(item: $savedClip) { saved in
-            ClipPlacementView(clipURL: saved.url, store: store) {
+            ClipPlacementView(clipURL: saved.url, store: store,
+                              onboarding: onboarding.isTutorialClip(saved.url) ? onboarding : nil,
+                              onSubmitted: { jobID in onboarding.submitted(clip: saved.url, jobID: jobID) }) {
                 if unsubmittedCaptureName == saved.url.lastPathComponent { setDraftName("") }
             }
                 .presentationBackground(.clear)
         }
+        .modifier(RemovalConfirmation(target: $contextRemoval) { target in
+            guard let memory = memories.first(where: { $0.stableKey == target.key }) else { return false }
+            return await archiveMemory(memory)
+        })
         .sheet(isPresented: $showProcessing) {
             NowayProcessingSheet(store: store)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+                .presentationContentInteraction(.scrolls)
                 .presentationBackground(.thinMaterial)
         }
         .sheet(item: $shareAfterProcessing) { memory in
@@ -1008,11 +1057,6 @@ struct NowayGallery: View {
             guard !Task.isCancelled, (try? store.privateRecordingDirectory()) == directory else { return }
             if latestLocalCapture == nil { latestLocalCapture = inventory.0 }
             canReadLocalRecordings = inventory.1
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--noway-preview") {
-                sampleMemories = await NowayMemory.bundledLibrary.value
-            }
-            #endif
             guard !Task.isCancelled else { return }
             hasLoadedLibrary = true
             migrateLegacyKeys()
@@ -1023,6 +1067,15 @@ struct NowayGallery: View {
             #endif
             await store.syncVisibly()
         }
+        .task(id: loadMockVideos) {
+            if loadMockVideos {
+                let bundled = await NowayMemory.bundledLibrary.value
+                guard !Task.isCancelled, loadMockVideos else { return }
+                sampleMemories = bundled
+            } else {
+                sampleMemories = []
+            }
+        }
         .task(id: videoURLs) { [urls = videoURLs] in
             let locations = await NowayVideoLocationCache.shared.locations(for: urls)
             guard !Task.isCancelled else { return }
@@ -1032,7 +1085,9 @@ struct NowayGallery: View {
         .onChange(of: featured) { _, _ in syncNudgeMemory() }
         .onChange(of: memories.map(\.stableKey)) { _, _ in syncNudgeMemory() }
         .onChange(of: store.scenes.count) { _, _ in migrateLegacyKeys() }
-        .onChange(of: store.lastCompletedSceneID) { _, _ in offerShareForCompletion() }
+        .onChange(of: store.lastCompletedSceneID) { _, _ in
+            offerShareForCompletion()
+        }
         .onChange(of: navigationRequest.cameraRequested, initial: true) { _, requested in
             if requested { consumeCameraRequest() }
         }
@@ -1054,8 +1109,6 @@ struct NowayGallery: View {
                 galleryBottomPull = 0
                 gallerySyncTouchActive = false
                 galleryPeakBottomPull = 0
-                galleryHintAnnounced = false
-                galleryTensionAnnounced = false
             } else {
                 coverDismissing = true
             }
@@ -1183,6 +1236,7 @@ struct NowayGallery: View {
                         .shadow(color: .white.opacity(0.25), radius: 1)
                     .allowsHitTesting(false)
                 }
+                .guideTarget(.camera)
                 .accessibilityIdentifier("noway.nav.camera")
                 .accessibilityLabel(NowayLocalized("Open camera"))
                 .accessibilityHint(NowayLocalized("Record a clip. Command-R also opens the camera."))
@@ -1227,12 +1281,15 @@ struct NowayGallery: View {
 
     private var homeMediaActive: Bool {
         screen == .gallery && presentationState.isEmpty && !searching && !coverDismissing
-            && homeScenePhase == .active && !reduceMotion
+            && homeScenePhase == .active && !reduceMotion && !onboarding.isActive
+            // One card at a time: the held preview owns the motion while open.
+            && heldPreviewID == nil
     }
 
     private func memoryCard(_ memory: NowayMemory, height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            memoryButton(memory, cornerRadius: 24) {
+            memoryButton(memory, cornerRadius: 24,
+                         removal: removalTarget(for: memory)) {
                 let rim: CGFloat = 3
                 NowayCover(memory: memory)
                 .nowayTiltParallax(enabled: homeMediaActive)
@@ -1368,6 +1425,18 @@ struct NowayGallery: View {
         GalleryProcessingNotice.current(in: store)
     }
 
+    /// The clip a notice is about, so the header can show its frame while the
+    /// first job runs instead of leaving the screen empty.
+    private var processingSource: URL? {
+        guard let notice = processingNotice, notice.kind != .sync else { return nil }
+        if let job = store.jobs.first(where: \.isActive)
+            ?? store.jobs.first(where: \.needsAttention)
+            ?? store.jobs.first(where: \.isReady) {
+            return store.sourceURL(for: job.id)
+        }
+        return latestLocalCapture
+    }
+
     private func title(_ notice: GalleryProcessingNotice?) -> some View {
         let inGallery = screen == .gallery && !searching
         return GalleryHeaderTitle(notice: notice, date: inGallery ? featuredMemory?.captureDate : nil,
@@ -1375,7 +1444,8 @@ struct NowayGallery: View {
                                   reduceMotion: reduceMotion) { waymark }
             .modifier(GalleryHeaderAction(notice: notice,
                                           canOpen: GalleryHeaderScroll.titleOpacity(effectiveTitleScroll) >= 0.5,
-                                          openJobs: { showProcessing = true }))
+                                          openJobs: { onboarding.dismissProcessingHint(); showProcessing = true }))
+            .guideTarget(.processing, shape: .rounded(10))
             .accessibilityHidden(GalleryHeaderScroll.titleOpacity(effectiveTitleScroll) == 0)
     }
 
@@ -1535,7 +1605,8 @@ struct NowayGallery: View {
     private func heroCard(_ memory: NowayMemory, size: CGSize, cornerRadius: CGFloat,
                           playsVideo: Bool, tracksMotion: Bool, holding: Bool) -> some View {
         let rim: CGFloat = 2
-        return memoryButton(memory, cornerRadius: cornerRadius, heartSize: 20, isHeroCard: true) {
+        return memoryButton(memory, cornerRadius: cornerRadius, heartSize: 20, isHeroCard: true,
+                            removal: removalTarget(for: memory)) {
             ZStack(alignment: .bottomLeading) {
                 heroMedia(memory, playsVideo: playsVideo, tracksMotion: tracksMotion, holding: holding)
                 if !memory.city.isEmpty {
@@ -1605,6 +1676,7 @@ struct NowayGallery: View {
     /// It asks for no permission and starts no recording; the recorder still
     /// does both when it appears.
     private func beginCameraPrewarm() {
+        guard !onboarding.usesPanorama else { return }
         if cameraPrewarm == nil { cameraPrewarm = ClipRecorderModel() }
         let model = cameraPrewarm
         Task { await model?.prewarm() }
@@ -1616,22 +1688,8 @@ struct NowayGallery: View {
         galleryCameraDragActive = false
         galleryCameraPull.reset()
         galleryCommitAnnounced = false
-        galleryHintAnnounced = false
-        galleryTensionAnnounced = false
         if !camera {
             withAnimation(.easeOut(duration: 0.2)) { galleryBottomPull = 0 }
-        }
-    }
-
-    /// Fires once as the bottom hint appears and once when the pull gets tense.
-    private func announceGalleryStages(pull: CGFloat) {
-        if pull >= galleryHintReveal * 0.5, !galleryHintAnnounced {
-            galleryHintAnnounced = true
-            galleryHintTick += 1
-        }
-        if pull >= galleryPullTrigger, !galleryTensionAnnounced {
-            galleryTensionAnnounced = true
-            galleryTensionTick += 1
         }
     }
 
@@ -1660,7 +1718,6 @@ struct NowayGallery: View {
         guard gallerySyncEnabled, !store.isSyncing,
               Date().timeIntervalSince(lastGallerySync) > 2 else { return }
         lastGallerySync = Date()
-        if hapticsEnabled { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
         Task(priority: .userInitiated) { await store.syncVisibly() }
     }
 
@@ -1728,6 +1785,7 @@ struct NowayGallery: View {
 
     private func memoryButton<Content: View>(_ memory: NowayMemory, cornerRadius: CGFloat,
                                              heartSize: CGFloat = 16, isHeroCard: Bool = false,
+                                             removal: RemovalTarget? = nil,
                                              @ViewBuilder content: () -> Content) -> some View {
         let opener = Button {
             guard !isHeroCard || heroPress.trace.allowsActivation else { return }
@@ -1739,7 +1797,8 @@ struct NowayGallery: View {
                 .contentShape(.rect(cornerRadius: cornerRadius, style: .continuous))
         }
         .buttonStyle(NowayMediaPress())
-        return memoryContextMenu(for: memory, content: opener, enabled: !isHeroCard)
+        return memoryContextMenu(for: memory, content: opener, enabled: true, removal: removal)
+        .guideTarget(memory.stableKey == onboardingResultKey ? .result : nil, shape: .rounded(cornerRadius))
         .accessibilityIdentifier("noway.memory.open")
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
@@ -1756,10 +1815,12 @@ struct NowayGallery: View {
         }
     }
 
-    /// Grid cards retain the native menu; the hero owns a press-and-release gesture.
+    /// Every card gets the native menu. The hero also owns a press-and-release
+    /// hold for playback; a long press that becomes the menu releases it.
     @ViewBuilder
     private func memoryContextMenu<Content: View>(
-        for memory: NowayMemory, content: Content, enabled: Bool
+        for memory: NowayMemory, content: Content, enabled: Bool,
+        removal: RemovalTarget? = nil
     ) -> some View {
         if enabled {
             content.contextMenu {
@@ -1772,6 +1833,13 @@ struct NowayGallery: View {
                 }
                 ShareLink(item: memory.video) {
                     Label(NowayLocalized("Share"), systemImage: "square.and.arrow.up")
+                }
+                if let removal {
+                    Button {
+                        contextRemoval = removal
+                    } label: {
+                        Label(NowayLocalized("Archive video"), systemImage: "archivebox")
+                    }
                 }
             } preview: {
                 NowayHeldPreview(memory: memory)
@@ -1788,7 +1856,24 @@ struct NowayGallery: View {
 
     private func activateMemory(_ memory: NowayMemory) {
         guard opened == nil else { return }
+        if memory.stableKey == onboardingResultKey { onboarding.dismissResultHint() }
         opened = memory
+    }
+
+    /// The archive action offered by a library card.
+    private func removalTarget(for memory: NowayMemory) -> RemovalTarget? {
+        let sceneID = memory.isMock ? String(memory.stableKey.dropFirst(5)) : memory.stableKey
+        guard memory.isSample || store.serverJobID(for: sceneID) != nil else { return nil }
+        return RemovalTarget(key: memory.stableKey, title: memory.title)
+    }
+
+    private func archiveMemory(_ memory: NowayMemory) async -> Bool {
+        if memory.isSample {
+            NowaySampleArchive.shared.archive(memory.stableKey)
+            return true
+        }
+        let sceneID = memory.isMock ? String(memory.stableKey.dropFirst(5)) : memory.stableKey
+        return await store.remove(sceneID: sceneID)
     }
 
     /// The thin heart on every card: outlined when the memory is not a
@@ -1820,6 +1905,42 @@ struct NowayGallery: View {
 private struct NowayMediaPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.76 : 1)
+    }
+}
+
+/// A clip waiting for the archive confirmation.
+struct RemovalTarget: Identifiable {
+    /// The stable memory key to archive.
+    let key: String
+    let title: String
+    var id: String { key }
+}
+
+/// Asks before archiving a clip, then runs it. Shared by the gallery's
+/// card menu and the viewer so both say the same thing.
+struct RemovalConfirmation: ViewModifier {
+    @Binding var target: RemovalTarget?
+    let remove: (RemovalTarget) async -> Bool
+    @State private var busy = false
+
+    func body(content: Content) -> some View {
+        content.alert(
+            NowayLocalized("Archive video?"),
+            isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
+            presenting: target
+        ) { removal in
+            Button(NowayLocalized("Archive")) {
+                guard !busy else { return }
+                busy = true
+                Task { @MainActor in
+                    defer { busy = false }
+                    _ = await remove(removal)
+                }
+            }
+            Button(NowayLocalized("Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(NowayLocalized("You can restore it in Preferences."))
+        }
     }
 }
 
@@ -1970,6 +2091,7 @@ private struct NowayHeldPreview: View {
     let memory: NowayMemory
     @State private var measuredAspect: CGFloat?
     @State private var presented = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var aspect: CGFloat {
         memory.knownAspectRatio ?? measuredAspect ?? 9 / 16
@@ -1983,6 +2105,8 @@ private struct NowayHeldPreview: View {
                 // itself is still silent.
                 NowayHeldVideo(url: memory.video, presented: presented)
             }
+            // Tilt inside the fixed plate, so the rim and corners stay put.
+            .nowayPreviewParallax(enabled: presented && !reduceMotion)
         }
         .onAppear { presented = true }
         .onDisappear { presented = false }
@@ -2115,7 +2239,7 @@ private struct GalleryProcessingNotice: Equatable {
         case .sync, .transfer: "Syncing"
         case .upload: "Uploading clip"
         case .active: "Running"
-        case .failed: label
+        case .failed: "Error"
         }
     }
 
@@ -2182,28 +2306,37 @@ private struct GalleryHeaderTitle<Mark: View>: View {
     let reduceMotion: Bool
     @ViewBuilder let mark: () -> Mark
 
+    /// Every notice keeps a sign in the wordmark's slot, so the header holds
+    /// one footprint and the mark changes with the status instead of vanishing.
+    private var status: GalleryStatusMark? {
+        notice.map { GalleryStatusMark(kind: $0.kind) }
+    }
+
+    private var swap: Animation? {
+        reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.36, extraBounce: 0.04)
+    }
+
+    private var titleTransition: AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(.blurReplace).combined(with: .opacity)
+    }
+
     var body: some View {
         VStack(spacing: 1) {
             HStack(spacing: 6) {
+                GalleryHeaderMark(status: status, reduceMotion: reduceMotion) { mark() }
                 if let notice {
-                    HStack(spacing: 6) {
-                        Text(NowayLocalized(notice.headline))
-                        if notice.offersJobSheet {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .id(notice.headline)
-                    .transition(.opacity)
+                    Text(NowayLocalized(notice.headline))
+                        .id(notice.headline)
+                        .foregroundStyle(notice.kind == .failed ? Color.red : Color.primary)
+                        .transition(titleTransition)
                 } else {
-                    HStack(spacing: 6) {
-                        mark().frame(width: 26, height: 26).accessibilityHidden(true)
-                        Text("Noway")
-                    }
-                    .transition(.opacity)
+                    Text("Noway")
+                        .transition(titleTransition)
                 }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .font(.system(size: 25, weight: .heavy, design: .monospaced))
             .tracking(-1.3)
@@ -2222,8 +2355,95 @@ private struct GalleryHeaderTitle<Mark: View>: View {
                 Text(verbatim: " ").font(.caption).accessibilityHidden(true)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: notice?.headline)
+        .animation(swap, value: notice?.headline)
         .opacity(GalleryHeaderScroll.titleOpacity(scroll))
+    }
+}
+
+/// The signs the header can show in the wordmark's slot. Each state has its
+/// own shape, so a refresh, real work, a download and a failure read apart at a
+/// glance instead of only through the text beside them.
+private enum GalleryStatusMark: CaseIterable, Identifiable {
+    case syncing, uploading, running, transferring, failed
+
+    init(kind: GalleryProcessingNotice.Kind) {
+        switch kind {
+        case .sync: self = .syncing
+        case .upload: self = .uploading
+        case .active: self = .running
+        case .transfer: self = .transferring
+        case .failed: self = .failed
+        }
+    }
+
+    var id: Self { self }
+
+    var symbol: String {
+        switch self {
+        case .syncing: "arrow.triangle.2.circlepath"
+        case .uploading: "arrow.up.circle"
+        case .running: "cube.transparent"
+        case .transferring: "arrow.down.circle"
+        case .failed: "exclamationmark.triangle.fill"
+        }
+    }
+
+    /// Red only for a real failure; work in progress inherits the title ink,
+    /// matching the monochrome header and the red progress bar.
+    var tint: Color { self == .failed ? .red : .primary }
+}
+
+/// The leading sign of the title. The waymark keeps its slot and hands it to a
+/// status sign. Every sign is a layer whose opacity follows the status, so a
+/// change is a crossfade through the same 26-point frame, never a reflow.
+private struct GalleryHeaderMark<Mark: View>: View {
+    let status: GalleryStatusMark?
+    let reduceMotion: Bool
+    @ViewBuilder let waymark: () -> Mark
+
+    private var swap: Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.36, extraBounce: 0.08)
+    }
+
+    var body: some View {
+        ZStack {
+            waymark()
+                .opacity(status == nil ? 1 : 0)
+                .scaleEffect(status == nil ? 1 : 0.5)
+                .blur(radius: status == nil || reduceMotion ? 0 : 2)
+                .animation(swap, value: status == nil)
+            ForEach(GalleryStatusMark.allCases) { sign in
+                signLayer(sign, shown: sign == status)
+            }
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
+    }
+
+    /// Motion belongs to the sign that is actually showing: the refresh arrows
+    /// turn, running work pulses, and a failure wiggles once as it appears.
+    @ViewBuilder
+    private func signLayer(_ sign: GalleryStatusMark, shown: Bool) -> some View {
+        let moving = shown && !reduceMotion
+        Group {
+            switch sign {
+            case .syncing:
+                glyph(sign).symbolEffect(.rotate, isActive: moving)
+            case .uploading, .running, .transferring:
+                glyph(sign).symbolEffect(.pulse, options: .repeating, isActive: moving)
+            case .failed:
+                glyph(sign).symbolEffect(.wiggle, value: shown)
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .scaleEffect(shown ? 1 : 0.5)
+        .animation(swap, value: shown)
+    }
+
+    private func glyph(_ sign: GalleryStatusMark) -> some View {
+        Image(systemName: sign.symbol)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(sign.tint)
     }
 }
 
@@ -2233,13 +2453,14 @@ private struct GalleryHeaderAction: ViewModifier {
     let openJobs: () -> Void
 
     func body(content: Content) -> some View {
+        let opensJobs = canOpen && (notice?.offersJobSheet == true || notice?.kind == .failed)
         content
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityHidden(canOpen && notice?.offersJobSheet == true)
+            .accessibilityHidden(opensJobs)
             .overlay {
-                if canOpen, let notice, notice.offersJobSheet {
+                if opensJobs, let notice {
                     Button(action: openJobs) {
                         Color.clear
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -2247,7 +2468,7 @@ private struct GalleryHeaderAction: ViewModifier {
                     }
                     .buttonStyle(NowayMediaPress())
                     .accessibilityLabel(NowayLocalized(notice.headline))
-                    .accessibilityValue([notice.label == notice.headline ? "" : NowayLocalized(notice.label),
+                    .accessibilityValue([notice.headline == notice.label ? "" : NowayLocalized(notice.label),
                                          notice.accessibilityProgress].filter { !$0.isEmpty }.joined(separator: ", "))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityHint(NowayLocalized("Shows processing jobs and retries"))
@@ -2291,6 +2512,30 @@ private struct GalleryHeaderProgressSlot: View {
     }
 }
 
+/// Decodes only a saved local clip for the small header poster.
+private struct NowayNoticePoster: View {
+    let source: URL
+    @State private var displayed: URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.white.opacity(0.09))
+            if let image, displayed == source {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "film.stack").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .clipped()
+        .task(id: source) {
+            displayed = nil; image = nil
+            guard let frame = await NowayCapturePoster.frame(from: source), !Task.isCancelled else { return }
+            image = UIImage(cgImage: frame); displayed = source
+        }
+    }
+}
+
 private struct NowayProgressBar: View {
     let fraction: Double?
     let failed: Bool
@@ -2316,6 +2561,7 @@ private struct NowayProgressBar: View {
                 Capsule().fill(track)
                 if failed {
                     Capsule().fill(.red)
+                        .frame(width: 44)
                 } else if let fraction {
                     Capsule().fill(fill)
                         .frame(width: width * CGFloat(fraction))
@@ -2727,6 +2973,9 @@ private final class CarouselPressObserver: UIGestureRecognizer {
     private var origin = CGPoint.zero
     var onDown: (UITouch) -> Void = { _ in }
     var onEnd: () -> Void = {}
+    /// Where the current press began, in this host view's coordinates, so a
+    /// hold menu can open at the finger. Nil between presses.
+    var pressedPoint: CGPoint?
 
     init(lock: @escaping () -> CarouselPressLock?) {
         self.lock = lock
@@ -2745,6 +2994,7 @@ private final class CarouselPressObserver: UIGestureRecognizer {
         }
         activeTouch = touch
         origin = touch.location(in: nil)
+        pressedPoint = touch.location(in: self.view)
         lock()?.trace.begin()
         onDown(touch)
     }
@@ -2756,11 +3006,13 @@ private final class CarouselPressObserver: UIGestureRecognizer {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         if let activeTouch, touches.contains(activeTouch) { record(activeTouch) }
+        pressedPoint = nil
         onEnd()
         state = .failed
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        pressedPoint = nil
         lock()?.trace.cancel()
         onEnd()
         state = .failed
@@ -2768,6 +3020,7 @@ private final class CarouselPressObserver: UIGestureRecognizer {
 
     override func reset() {
         super.reset()
+        pressedPoint = nil
         onEnd()
         activeTouch = nil
         // Intentionally keep the drag veto until the next fresh touch begins.
@@ -3189,6 +3442,9 @@ private struct NowayViewer: View {
     @State var selection: URL?
     let favorites: Set<String>
     let toggleFavorite: (NowayMemory) -> Void
+    /// Removes a clip; nil where there is nothing to remove into (a preview).
+    var removeMemory: ((NowayMemory) async -> Bool)? = nil
+    var archiveTarget: (NowayMemory) -> RemovalTarget? = { _ in nil }
     /// Called once the viewer has fully left the screen, after its dismissal
     /// animation finished, so the gallery can take scrolls again.
     var onDismissed: () -> Void = {}
@@ -3285,6 +3541,8 @@ private struct NowayViewer: View {
     }
 
     @State private var locationTarget: NowayMemory?
+    /// The clip waiting for the removal confirmation.
+    @State private var removalTarget: RemovalTarget?
     @State private var pageSoftness: CGFloat = 0
     @State private var swipeInProgress = false
     @State private var chrome = NowayFeedChrome()
@@ -3451,6 +3709,13 @@ private struct NowayViewer: View {
                                 Label(NowayLocalized(autoScrollEnabled ? "Turn off auto scroll" : "Turn on auto scroll"),
                                       systemImage: autoScrollEnabled ? "arrow.down.circle.fill" : "arrow.down.circle")
                             }
+                            if let target = archiveTarget(memory) {
+                                Button {
+                                    removalTarget = target
+                                } label: {
+                                    Label(NowayLocalized("Archive video"), systemImage: "archivebox")
+                                }
+                            }
                         } label: {
                             Image(systemName: "ellipsis").frame(width: 24, height: 24)
                         }
@@ -3526,6 +3791,19 @@ private struct NowayViewer: View {
                 }
                 .presentationBackground(.thinMaterial)
             }
+            .modifier(RemovalConfirmation(target: $removalTarget) { target in
+                guard let memory = memories.first(where: { $0.stableKey == target.key }),
+                      let removeMemory, await removeMemory(memory) else { return false }
+                // Leave the feed if the removed clip was the page on screen;
+                // the gallery no longer lists it.
+                if selection == memory.id {
+                    // Let the confirmation close first: dismissing the cover
+                    // while its dialog is still animating drops the animation.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    dismiss()
+                }
+                return true
+            })
             .onDisappear { chrome.leave(); headTracking.turnOff(); onDismissed() }
         }
         // All entry points use a regular cover: leave gestures to the feed's
@@ -4245,77 +4523,123 @@ private struct NowayShareProcessedSheet: View {
 private struct NowayProcessingSheet: View {
     let store: NowayProcessingStore
     @State private var opened: NowayMemory?
+    @ScaledMetric(relativeTo: .caption) private var cardHeight: CGFloat = 82
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let gap: CGFloat = 14
+    private let grabberSpacing: CGFloat = 26
 
     var body: some View {
-        ScrollView { sheetContent }
-            .scrollIndicators(.hidden)
-            .tint(.primary)
-            .fullScreenCover(item: $opened) { memory in
-                NowayViewer(memories: [memory], startAt: memory.id, selection: memory.id,
-                            favorites: [], toggleFavorite: { _ in })
+        GeometryReader { viewport in
+            let stride = cardHeight + gap
+            let topInset = grabberSpacing + cardHeight
+            let available = max(0, viewport.size.height - topInset)
+            let slots = max(1, floor(available / stride))
+            let remainder = max(0, available - slots * stride)
+
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Group(subviews: sheetContent) { rows in
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                                row
+                                    .visualEffect { [reduceMotion, cardHeight, grabberSpacing] card, geometry in
+                                        let y = geometry.frame(in: .named("noway.processing.cards")).minY
+                                        let depth = min(1, max(0, (topInset - y) / cardHeight))
+                                        // A whole card enters behind the description.
+                                        // Its final bounds fit inside the front card.
+                                        return card
+                                            .scaleEffect(reduceMotion ? 1 : 1 - 0.06 * depth, anchor: .top)
+                                            .opacity(1 - max(0, depth - 0.95) / 0.05)
+                                            .offset(y: max(grabberSpacing - y, 0))
+                                    }
+                                    .zIndex(-Double(index))
+                                    .padding(.top, gap)
+                            }
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, remainder)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: jobs.map(\.id))
+                }
+                .coordinateSpace(name: "noway.processing.cards")
+                .contentMargins(.top, topInset, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollClipDisabled()
+
+                serverDescription
+                    .frame(height: cardHeight)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground),
+                                in: .rect(cornerRadius: 18))
+                    .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                    .padding(.horizontal, 18)
+                    .padding(.top, grabberSpacing)
+                    .zIndex(10_000)
             }
+        }
+        .tint(.primary)
+        .fullScreenCover(item: $opened) { memory in
+            NowayViewer(memories: [memory], startAt: memory.id, selection: memory.id,
+                        favorites: [], toggleFavorite: { _ in })
+        }
     }
 
-    fileprivate var sheetContent: some View {
-        VStack(spacing: 14) {
-            // Clips are converted by the processing server, not on the
-            // phone; the sheet says so once above the job cards.
-            HStack(spacing: 10) {
-                Image(systemName: "server.rack")
+    private var serverDescription: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "server.rack")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                NowayText("Videos are processed on the server")
                     .font(.subheadline.weight(.semibold))
+                NowayText("Your clips are prepared remotely, then downloaded to this iPhone.")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    NowayText("Videos are processed on the server")
-                        .font(.subheadline.weight(.semibold))
-                    NowayText("Your clips are prepared remotely, then downloaded to this iPhone.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("noway.processing.server")
-            if let error = store.error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
-            }
-            let status = GalleryProcessingNotice.current(in: store)?.kind
-            if status == .sync {
-                syncSummary("Syncing", detail: "Refreshing scenes",
-                            icon: "arrow.triangle.2.circlepath", identifier: "noway.processing.loading")
-            } else if status == .upload {
-                syncSummary("Uploading clip", detail: nil, icon: "arrow.up.circle",
-                            identifier: "noway.processing.submitting")
-            }
-            if jobs.isEmpty && status != .sync && status != .upload {
-                ContentUnavailableView(NowayLocalized("No clips yet"), systemImage: "arrow.triangle.2.circlepath",
-                                       description: NowayText("Recorded clips appear here while they are prepared."))
-            } else if !jobs.isEmpty {
-                ForEach(jobs) { job in
-                    NowayProcessingJobCard(job: job, store: store) {
-                        guard let sceneID = job.sceneID,
-                              let scene = store.scenes.first(where: { $0.id == sceneID })
-                        else { return }
-                        opened = NowayMemory(processed: scene)
-                    }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("noway.processing.server")
+    }
+
+    @ViewBuilder
+    private var sheetContent: some View {
+        if let error = store.error {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .frame(height: cardHeight, alignment: .leading)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+                .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        }
+        let status = GalleryProcessingNotice.current(in: store)?.kind
+        if status == .sync {
+            syncSummary("Syncing", detail: "Refreshing scenes",
+                        icon: "arrow.triangle.2.circlepath", identifier: "noway.processing.loading")
+        } else if status == .upload {
+            syncSummary("Uploading clip", detail: nil, icon: "arrow.up.circle",
+                        identifier: "noway.processing.submitting")
+        }
+        if jobs.isEmpty && status != .sync && status != .upload {
+            ContentUnavailableView(NowayLocalized("No clips yet"), systemImage: "arrow.triangle.2.circlepath",
+                                   description: NowayText("Recorded clips appear here while they are prepared."))
+        } else if !jobs.isEmpty {
+            ForEach(jobs) { job in
+                NowayProcessingJobCard(job: job, store: store, height: cardHeight) {
+                    guard let sceneID = job.sceneID,
+                          let scene = store.scenes.first(where: { $0.id == sceneID })
+                    else { return }
+                    opened = NowayMemory(processed: scene)
                 }
             }
         }
-        // More room above the first card: the sheet's grabber and rounded
-        // top edge leave the header feeling cramped with an even inset.
-        .padding(.horizontal, 18)
-        .padding(.top, 24)
-        .padding(.bottom, 18)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: jobs.map(\.id))
     }
 
     private func syncSummary(_ headline: String, detail: String?, icon: String,
@@ -4334,6 +4658,8 @@ private struct NowayProcessingSheet: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
+        .frame(height: cardHeight, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
@@ -4354,6 +4680,7 @@ private struct NowayProcessingSheet: View {
 private struct NowayProcessingJobCard: View {
     let job: NowayProcessingJob
     let store: NowayProcessingStore
+    let height: CGFloat
     var open: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -4368,24 +4695,33 @@ private struct NowayProcessingJobCard: View {
                 content
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .frame(height: height, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("noway.processing.job")
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 preview
-                    .frame(width: 46, height: 62)
+                    .frame(width: 34, height: 44)
                     .clipShape(.rect(cornerRadius: 12))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(NowayLocalized(job.presentation.label))
+                    Text(NowayLocalized(statusTitle))
                         .font(.subheadline.weight(.semibold))
-                    if let fraction = job.presentation.fraction {
+                        .lineLimit(2)
+                    if let subtitle = errorSubtitle {
+                        Text(NowayLocalized(subtitle))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if let fraction = job.presentation.fraction {
                         Text(fraction, format: .percent.precision(.fractionLength(0)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -4403,8 +4739,12 @@ private struct NowayProcessingJobCard: View {
                     Button(NowayLocalized("Retry"), systemImage: "arrow.clockwise") {
                         Task { await store.retry(jobID: job.id) }
                     }
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 13, weight: .semibold))
+                    .controlSize(.mini)
                     .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
+                    .buttonBorderShape(.circle)
+                    .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("noway.processing.retry")
                 } else if job.isReady {
                     Image(systemName: "play.circle.fill")
@@ -4418,11 +4758,24 @@ private struct NowayProcessingJobCard: View {
                     .tint(job.isReady ? .green : .gray)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: fraction)
             }
-            if let error = job.error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var statusTitle: String {
+        switch job.status {
+        case "connectionLost": "Connection lost"
+        case "downloadFailed": "Download failed"
+        case "failed": "Processing failed"
+        default: job.presentation.label
+        }
+    }
+
+    private var errorSubtitle: String? {
+        switch job.status {
+        case "connectionLost": "Check connection and retry."
+        case "downloadFailed", "failed", "cancelled": "Tap retry to try again."
+        default: job.error
         }
     }
 

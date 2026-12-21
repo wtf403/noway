@@ -25,13 +25,17 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     ready_at TEXT,
-    finished_at TEXT
+    finished_at TEXT,
+    -- Removed from the app: hidden everywhere, restorable until the deadline.
+    deleted_at TEXT,
+    restore_deadline TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_client_id
     ON jobs(client_id) WHERE client_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS jobs_finished ON jobs(finished_at);
 CREATE INDEX IF NOT EXISTS jobs_owner ON jobs(owner);
+CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(deleted_at);
 
 CREATE TABLE IF NOT EXISTS uploads (
     job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
@@ -126,8 +130,20 @@ class Database:
             connection.execute(
                 "ALTER TABLE jobs ADD COLUMN seed_demo INTEGER NOT NULL DEFAULT 0"
             )
+        if "deleted_at" not in columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN deleted_at TEXT")
+        if "restore_deadline" not in columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN restore_deadline TEXT")
+        for name, kind in (("dispatched_at", "REAL"), ("next_attempt_at", "REAL"),
+                           ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+                           ("dispatch_requested", "INTEGER NOT NULL DEFAULT 0")):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS jobs_owner ON jobs(owner)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(deleted_at)"
         )
 
     def connect_ready(self) -> sqlite3.Connection:

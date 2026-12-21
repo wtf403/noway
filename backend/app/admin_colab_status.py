@@ -36,7 +36,8 @@ def _int(value: object) -> bool:
 
 def pool_snapshot(path: Path, now: float) -> dict:
     """Never open credential files or make provider calls from an HTTP request."""
-    unknown = {"state": "not connected", "as_of": None, "accounts": [], "active_vms": None}
+    unknown = {"state": "not connected", "as_of": None, "age": None,
+               "accounts": [], "active_vms": None}
     try:
         with path.open("rb") as stream:
             raw = stream.read(MAX_FILE + 1)
@@ -52,6 +53,7 @@ def pool_snapshot(path: Path, now: float) -> dict:
             raise ValueError
         if now - marker > FRESH_FOR:
             return dict(unknown, state="stale", as_of=utc(marker))
+        age = max(0, int(now - marker))
         raw_accounts = doc["accounts"]
         if not isinstance(raw_accounts, list) or len(raw_accounts) > 100:
             raise ValueError
@@ -77,11 +79,49 @@ def pool_snapshot(path: Path, now: float) -> dict:
         if active is not None and (not _int(active) or any(row["active_vms"] is None for row in rows)
                                    or sum(row["active_vms"] for row in rows) != active):
             raise ValueError
-        return {"state": "available", "as_of": utc(marker), "accounts": rows, "active_vms": active}
+        return {"state": "available", "as_of": utc(marker), "age": age,
+                "accounts": rows, "active_vms": active}
     except FileNotFoundError:
         return unknown
     except (OSError, ValueError, OverflowError, RecursionError):
         return dict(unknown, state="unavailable")
+
+
+# Status groups the console colours differently. `busy` is work in flight;
+# `stuck` means the server answered but nothing is advancing it.
+PHASES = {"queued": "waiting", "allocating": "waiting", "running": "busy",
+          "processing": "busy", "transferring": "busy", "ready": "done",
+          "failed": "bad", "cancelled": "bad", "canceled": "bad"}
+
+
+def job_hint(item: dict) -> str:
+    """One plain sentence about what a row means for the person waiting."""
+    phase, lease = item["status"], item["lease"]
+    if phase == "ready":
+        return "Finished; the app can download the result."
+    if phase in ("failed", "cancelled", "canceled"):
+        return "Stopped; the app shows an error and a retry."
+    if lease == "live":
+        return "A worker holds this job and is reporting on it."
+    if lease == "expired":
+        return "No live worker; the last worker's lease has expired."
+    return "No worker is running this; it waits until one claims it."
+
+
+def with_ui_fields(row: dict, now: float) -> dict:
+    """Add display-only fields without touching the values tests pin."""
+    phase = row["status"]
+    if phase == "allocating":
+        shown = "Starting"
+    elif phase in ("processing", "transferring"):
+        shown = "Stuck" if row["lease"] != "live" and row["percent"] is None else phase.capitalize()
+    else:
+        shown = phase.capitalize()
+    item = dict(row, shown=shown, group=PHASES.get(phase.lower(), "other"))
+    item["hint"] = job_hint(item)
+    if row.get("expiry_epoch") and row["lease"] == "live":
+        item["expiry_in"] = f"in {max(0, int(row['expiry_epoch'] - now)) // 60} min"
+    return item
 
 
 def job_snapshot(path: Path, secret: str, now: float) -> dict:
@@ -119,8 +159,10 @@ def job_snapshot(path: Path, secret: str, now: float) -> dict:
         percent = None
         if phase == "processing" and isinstance(measured, (int, float)) and 0 <= measured <= 1:
             percent = int(measured * 100 + .5)
-        items.append({"job": ref(secret, "job", job), "worker": ref(secret, "worker", worker) if worker else None,
-                      "status": phase, "percent": percent,
-                      "lease": lease, "expiry": utc(expiry) if expiry is not None else None,
-                      "attempt": attempt})
+        items.append(with_ui_fields(
+            {"job": ref(secret, "job", job), "worker": ref(secret, "worker", worker) if worker else None,
+             "status": phase, "percent": percent,
+             "lease": lease, "expiry": utc(expiry) if expiry is not None else None,
+             "expiry_epoch": expiry, "attempt": attempt},
+            now))
     return {"state": "available", "rows": items, "live": live, "jobs": total}

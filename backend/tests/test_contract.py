@@ -414,6 +414,180 @@ def test_owner_jobs_rejects_a_bad_owner(client):
     assert 400 <= response.status_code < 500, response.text
 
 
+# --- removing clips -----------------------------------------------------
+
+
+def owned_ready_job(client, video: Path, owner: str) -> dict:
+    response = submit(client, video, client_id=owner, owner=owner, city="Riyadh")
+    assert response.status_code in (200, 201), response.text
+    job = wait_for_job(client, response.json()["id"])
+    assert job["status"] == "ready", job
+    return job
+
+
+def test_archived_clip_is_hidden_and_listed_in_archive(client, splat_video_path):
+    owner = str(uuid.uuid4())
+    job = owned_ready_job(client, splat_video_path, owner)
+    scene_id = job["scene"]["id"]
+    assert client.get(f"/v1/jobs/{job['id']}").status_code == 200
+
+    response = client.delete(f"/v1/jobs/{job['id']}", params={"owner": owner})
+    assert response.status_code == 204, response.text
+
+    assert client.get(f"/v1/jobs/{job['id']}").status_code == 404
+    assert client.get(f"/v1/scenes/{scene_id}").status_code == 404
+    feed_ids = {scene["id"] for scene in client.get("/v1/feed").json()["scenes"]}
+    assert scene_id not in feed_ids
+    assert client.get("/v1/me/scenes", params={"owner": owner}).json()["scenes"] == []
+    assert client.get("/v1/jobs", params={"owner": owner}).json()["jobs"] == []
+
+    trash = client.get("/v1/me/trash", params={"owner": owner}).json()["entries"]
+    assert [entry["job"]["id"] for entry in trash] == [job["id"]]
+    # An archive does not expire: it lives until its account is deleted.
+    assert trash[0]["days_left"] > 3650
+    assert trash[0]["restore_deadline"] > trash[0]["deleted_at"]
+    # The archived entry still carries its scene, so the app can show a cover.
+    assert trash[0]["job"]["scene"]["id"] == scene_id
+
+    # Archiving it again is harmless, not an error.
+    assert client.delete(f"/v1/jobs/{job['id']}", params={"owner": owner}).status_code == 204
+
+
+def test_removed_clip_can_be_restored(client, splat_video_path):
+    owner = str(uuid.uuid4())
+    job = owned_ready_job(client, splat_video_path, owner)
+    client.delete(f"/v1/jobs/{job['id']}", params={"owner": owner})
+
+    restored = client.post(f"/v1/jobs/{job['id']}/restore", params={"owner": owner})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == job["id"]
+    assert restored.json()["status"] == "ready"
+
+    assert client.get(f"/v1/jobs/{job['id']}").status_code == 200
+    assert client.get("/v1/me/trash", params={"owner": owner}).json()["entries"] == []
+    assert [scene["id"] for scene in
+            client.get("/v1/me/scenes", params={"owner": owner}).json()["scenes"]] == [job["scene"]["id"]]
+    # Restoring a kept clip is harmless too.
+    assert client.post(f"/v1/jobs/{job['id']}/restore", params={"owner": owner}).status_code == 200
+
+
+def test_remove_requires_the_owner(client, splat_video_path):
+    owner = str(uuid.uuid4())
+    job = owned_ready_job(client, splat_video_path, owner)
+    other = str(uuid.uuid4())
+
+    assert client.delete(f"/v1/jobs/{job['id']}", params={"owner": other}).status_code == 404
+    assert client.delete(f"/v1/jobs/{job['id']}").status_code == 422  # owner is required
+    assert client.delete(f"/v1/jobs/{uuid.uuid4()}", params={"owner": owner}).status_code == 404
+    assert client.post(f"/v1/jobs/{job['id']}/restore", params={"owner": other}).status_code == 404
+    # Nothing was removed by the rejected calls.
+    assert client.get(f"/v1/jobs/{job['id']}").status_code == 200
+    assert client.get("/v1/me/trash", params={"owner": owner}).json()["entries"] == []
+
+
+def test_removed_clip_hides_its_share_and_cannot_be_shared(client, splat_video_path):
+    owner = str(uuid.uuid4())
+    job = owned_ready_job(client, splat_video_path, owner)
+    code = client.post("/v1/shares", data={"job_id": job["id"]}).json()["code"]
+    assert client.get(f"/v1/shares/{code}").status_code == 200
+
+    client.delete(f"/v1/jobs/{job['id']}", params={"owner": owner})
+    assert client.get(f"/v1/shares/{code}").status_code == 404
+    assert client.get(f"/{code}").status_code == 404
+    assert client.post("/v1/shares", data={"job_id": job["id"]}).status_code == 404
+
+    client.post(f"/v1/jobs/{job['id']}/restore", params={"owner": owner})
+    assert client.get(f"/v1/shares/{code}").status_code == 200
+
+
+def test_removing_a_running_clip_stops_it(client, settings, splat_video_path):
+    from conftest import make_client
+    from app.config import Settings
+
+    slow = Settings(
+        media_root=settings.media_root, state_dir=settings.state_dir,
+        db_path=settings.db_path, upload_dir=settings.upload_dir, processing_seconds=30.0,
+    )
+    owner = str(uuid.uuid4())
+    with make_client(slow) as slow_client:
+        created = submit(slow_client, splat_video_path, client_id=owner, owner=owner)
+        job_id = created.json()["id"]
+        assert slow_client.delete(f"/v1/jobs/{job_id}", params={"owner": owner}).status_code == 204
+        trashed = slow_client.get("/v1/me/trash", params={"owner": owner}).json()["entries"]
+        assert trashed[0]["job"]["status"] == "cancelled"
+        # Time passing never turns a removed clip ready again.
+        time.sleep(0.4)
+        assert slow_client.get(f"/v1/jobs/{job_id}").status_code == 404
+
+
+def test_archive_is_kept_past_the_old_trash_retention(settings, splat_video_path):
+    from conftest import make_client
+    from app.config import Settings
+
+    owner = str(uuid.uuid4())
+    short = Settings(
+        media_root=settings.media_root, state_dir=settings.state_dir,
+        db_path=settings.db_path, upload_dir=settings.upload_dir,
+        processing_seconds=0.2, trash_retention_days=0,
+    )
+    with make_client(short) as client:
+        job = owned_ready_job(client, splat_video_path, owner)
+        client.delete(f"/v1/jobs/{job['id']}", params={"owner": owner})
+        # The old 30-day trash retention no longer applies to an archive.
+        assert [entry["job"]["id"] for entry in
+                client.get("/v1/me/trash", params={"owner": owner}).json()["entries"]] == [job["id"]]
+        restored = client.post(f"/v1/jobs/{job['id']}/restore", params={"owner": owner})
+        assert restored.status_code == 200, restored.text
+        assert client.get(f"/v1/jobs/{job['id']}").status_code == 200
+
+
+def test_archive_written_by_the_old_trash_is_still_restorable(settings, splat_video_path):
+    from conftest import make_client
+    from app.config import Settings
+
+    owner = str(uuid.uuid4())
+    with make_client(settings) as client:
+        job = owned_ready_job(client, splat_video_path, owner)
+        client.delete(f"/v1/jobs/{job['id']}", params={"owner": owner})
+        # An older backend stamped a real deadline, already in the past.
+        service = client.app.state.service
+        with service.db.transaction() as connection:
+            connection.execute(
+                "UPDATE jobs SET restore_deadline = ? WHERE id = ?",
+                ("2000-01-01T00:00:00+00:00", job["id"]),
+            )
+        restored = client.post(f"/v1/jobs/{job['id']}/restore", params={"owner": owner})
+        assert restored.status_code == 200, restored.text
+        assert client.get(f"/v1/jobs/{job['id']}").status_code == 200
+
+
+def test_cors_allows_removing_from_an_allowed_origin(client, splat_video_path):
+    origin = "http://127.0.0.1:8766"  # the default allowed origin
+    preflight = client.options(
+        "/v1/jobs/x",
+        headers={"Origin": origin, "Access-Control-Request-Method": "DELETE",
+                 "Access-Control-Request-Headers": "X-Noway-Contract-Version"},
+    )
+    assert preflight.status_code == 204, preflight.text
+    assert preflight.headers["access-control-allow-origin"] == origin
+    assert "DELETE" in preflight.headers["access-control-allow-methods"]
+
+    owner = str(uuid.uuid4())
+    job = owned_ready_job(client, splat_video_path, owner)
+    removed = client.delete(
+        f"/v1/jobs/{job['id']}", params={"owner": owner}, headers={"Origin": origin}
+    )
+    assert removed.status_code == 204
+    assert removed.headers["access-control-allow-origin"] == origin
+
+    # A page from another origin gets no permission for the write.
+    refused = client.delete(
+        f"/v1/jobs/{job['id']}", params={"owner": owner},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert refused.headers.get("access-control-allow-origin") is None
+
+
 # --- persistence --------------------------------------------------------
 
 

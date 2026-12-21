@@ -1,0 +1,265 @@
+{
+  "schema": 2,
+  "source": "synthetic",
+  "width": 180,
+  "height": 320,
+  "frames": 6,
+  "captures": [
+    {
+      "file": "0.bgra",
+      "frame": 0,
+      "pose": [
+        0,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": 0.0,
+      "holeRate": null,
+      "meanRGB": 93.33333333333333,
+      "sha256": "ebd37b95af0a040b34dfd272f8b01cf3a81ca84c3e6ceb13a4420d35772b3f5f"
+    },
+    {
+      "file": "1.bgra",
+      "frame": 0,
+      "pose": [
+        1,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.78120949074074,
+      "sha256": "dd5b99806ed5d9d78fc2dfa1c9f5705b6729eb1f0d6d0e15261cc0b33c074860"
+    },
+    {
+      "file": "2.bgra",
+      "frame": 0,
+      "pose": [
+        -1,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.78245949074073,
+      "sha256": "d713f8f50487141f125d29ce470b87943517d49f104f2b1e2c536257c26d4d5c"
+    },
+    {
+      "file": "3.bgra",
+      "frame": 0,
+      "pose": [
+        0,
+        1
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.81344907407407,
+      "sha256": "ba7f74a4ec9985ec2b44d7ebbbbb661b6483e9b53986a14d29a9050ee64d755d"
+    },
+    {
+      "file": "4.bgra",
+      "frame": 0,
+      "pose": [
+        0,
+        -1
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 156.8213599537037,
+      "sha256": "d89bddc60f7bb4fbcdb9e02babcc748935a1d27ae6ee40f4742899ccda200fee"
+    },
+    {
+      "file": "5.bgra",
+      "frame": 0,
+      "pose": [
+        0.7,
+        -0.7
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 156.1904224537037,
+      "sha256": "935f490eb01e0a09ba902fc11b4a45f436d4ff64ae502f9a935b9d02b3202ea0"
+    },
+    {
+      "file": "6.bgra",
+      "frame": 2,
+      "pose": [
+        0,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": 0.0,
+      "holeRate": null,
+      "meanRGB": 93.33333333333333,
+      "sha256": "ebd37b95af0a040b34dfd272f8b01cf3a81ca84c3e6ceb13a4420d35772b3f5f"
+    },
+    {
+      "file": "7.bgra",
+      "frame": 2,
+      "pose": [
+        1,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.78120949074074,
+      "sha256": "dd5b99806ed5d9d78fc2dfa1c9f5705b6729eb1f0d6d0e15261cc0b33c074860"
+    },
+    {
+      "file": "8.bgra",
+      "frame": 2,
+      "pose": [
+        -1,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.78245949074073,
+      "sha256": "d713f8f50487141f125d29ce470b87943517d49f104f2b1e2c536257c26d4d5c"
+    },
+    {
+      "file": "9.bgra",
+      "frame": 2,
+      "pose": [
+        0,
+        1
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.81344907407407,
+      "sha256": "ba7f74a4ec9985ec2b44d7ebbbbb661b6483e9b53986a14d29a9050ee64d755d"
+    },
+    {
+      "file": "10.bgra",
+      "frame": 2,
+      "pose": [
+        0,
+        -1
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 156.8213599537037,
+      "sha256": "d89bddc60f7bb4fbcdb9e02babcc748935a1d27ae6ee40f4742899ccda200fee"
+    },
+    {
+      "file": "11.bgra",
+      "frame": 2,
+      "pose": [
+        0.7,
+        -0.7
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 156.1904224537037,
+      "sha256": "935f490eb01e0a09ba902fc11b4a45f436d4ff64ae502f9a935b9d02b3202ea0"
+    },
+    {
+      "file": "12.bgra",
+      "frame": 5,
+      "pose": [
+        0,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": 0.0,
+      "holeRate": null,
+      "meanRGB": 93.33333333333333,
+      "sha256": "ebd37b95af0a040b34dfd272f8b01cf3a81ca84c3e6ceb13a4420d35772b3f5f"
+    },
+    {
+      "file": "13.bgra",
+      "frame": 5,
+      "pose": [
+        1,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.78120949074074,
+      "sha256": "dd5b99806ed5d9d78fc2dfa1c9f5705b6729eb1f0d6d0e15261cc0b33c074860"
+    },
+    {
+      "file": "14.bgra",
+      "frame": 5,
+      "pose": [
+        -1,
+        0
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.78245949074073,
+      "sha256": "d713f8f50487141f125d29ce470b87943517d49f104f2b1e2c536257c26d4d5c"
+    },
+    {
+      "file": "15.bgra",
+      "frame": 5,
+      "pose": [
+        0,
+        1
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 155.81344907407407,
+      "sha256": "ba7f74a4ec9985ec2b44d7ebbbbb661b6483e9b53986a14d29a9050ee64d755d"
+    },
+    {
+      "file": "16.bgra",
+      "frame": 5,
+      "pose": [
+        0,
+        -1
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 156.8213599537037,
+      "sha256": "d89bddc60f7bb4fbcdb9e02babcc748935a1d27ae6ee40f4742899ccda200fee"
+    },
+    {
+      "file": "17.bgra",
+      "frame": 5,
+      "pose": [
+        0.7,
+        -0.7
+      ],
+      "debug": 0,
+      "neutralMAE": null,
+      "holeRate": null,
+      "meanRGB": 156.1904224537037,
+      "sha256": "935f490eb01e0a09ba902fc11b4a45f436d4ff64ae502f9a935b9d02b3202ea0"
+    }
+  ],
+  "gpu_ms": [
+    0.1392499998473795,
+    3.9291250013775425,
+    0.6484583336714422,
+    2.3383750012726523,
+    1.242999998794403,
+    0.583208333409857,
+    0.24374999884457793,
+    0.5537500001082662,
+    0.5524999996850966,
+    0.5448749998322455,
+    2.0872916666121455,
+    0.5870000004506437,
+    0.07158333391998895,
+    0.5982083330309251,
+    3.5635416679724585,
+    1.320625000516884,
+    0.5998750002618181,
+    0.654499999654945
+  ],
+  "medianGPUms": 0.5990416666463716,
+  "maxGPUms": 3.9291250013775425
+}

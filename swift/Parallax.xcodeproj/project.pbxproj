@@ -1,0 +1,935 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0102F9564521B8697E74C638 /* CameraDebugProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D55F8D72D3EA4C48FDE3E16 /* CameraDebugProjection.swift */; };
+		0321395DC9AB5C1E45679E6C /* ParallaxKit in Frameworks */ = {isa = PBXBuildFile; productRef = 57BB4CE9AA3D35F855729A39 /* ParallaxKit */; };
+		05BDA226F5350114864413D8 /* ParallaxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E881F377AAABEB9958052E9B /* ParallaxApp.swift */; };
+		0986B439163E6B1A1C3E441F /* LayeredStillView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF2E208957E9BFE91D49A07D /* LayeredStillView.swift */; };
+		0CD5D34D4E0A952F8C8ECAD6 /* ClipLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C866E98B43AE0061E9457E3 /* ClipLibrary.swift */; };
+		0E5CEBD29A067CDD12C3B6D8 /* NowayIcon83.5@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 26816624970362EBDCDA25FC /* NowayIcon83.5@2x.png */; };
+		11BB7C8F9F238C0D776CD707 /* SyntheticWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 946089DAB75EF82FE5A47642 /* SyntheticWindowView.swift */; };
+		16B2B14A421D5D3A5F8C4E04 /* waymark-light.png in Resources */ = {isa = PBXBuildFile; fileRef = C37A8111291C0DDA5A7230E6 /* waymark-light.png */; };
+		1C99F9CDCE9654821FF577F8 /* NowayIcon76.png in Resources */ = {isa = PBXBuildFile; fileRef = 858162D420AAA644CB6ACDA0 /* NowayIcon76.png */; };
+		1EC7346BC0D4867B595150D0 /* waymark-dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 1943E25071934E16E6B1E761 /* waymark-dark.png */; };
+		21569E635288F0941B0D7591 /* NowayNavigationRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 920B031E61420D602E295098 /* NowayNavigationRequest.swift */; };
+		232DC4FC2AFDE2012B1AF4E8 /* NowayMapPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBFF6CF4D0E0B17D04AF1262 /* NowayMapPreview.swift */; };
+		273F48B6D0173AA962705C22 /* NowayAPIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08FC7308CB575E15F2AE6D9 /* NowayAPIModels.swift */; };
+		2BF2FED528EF4F1D6D3F6C30 /* NowayProcessingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F86108A994146587E363E1BD /* NowayProcessingStore.swift */; };
+		30D2A0AC8E704A530CB1BE1E /* ParallaxSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2D3C58FC3FF497E2883160 /* ParallaxSceneView.swift */; };
+		30E89D306560B96B085147D7 /* ArchiveGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 752E3CC7A70B13B54075DEB6 /* ArchiveGalleryView.swift */; };
+		33168927A810DFC92028DF39 /* ParallaxKit in Frameworks */ = {isa = PBXBuildFile; productRef = 21EF2400BB5566E54C5EE7D3 /* ParallaxKit */; };
+		34267D0565A6B0CCE9C4DF7E /* NowayProcessingStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56DEEA181C19811F5D8F9D37 /* NowayProcessingStorage.swift */; };
+		345D4981106BD8D45B71AF41 /* MemoryWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9352A0E16C3286DDA89302C3 /* MemoryWidgetView.swift */; };
+		38553E88326866C113E4B69C /* NowayOnboardingSceneCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A1CA885D8C9681888987C0 /* NowayOnboardingSceneCache.swift */; };
+		38E87D9ED7BA621E2672E7A7 /* NowayAppleAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB9C0523F5F4BABDADC9F7F5 /* NowayAppleAccount.swift */; };
+		3AD3CB1E4EEFE0FB1E88B82A /* NowayPanoramaRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08727FA5848AD080730FC9ED /* NowayPanoramaRecorder.swift */; };
+		42AF641B3D04D885B7445731 /* GlobeMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D11DCB68A25EBC5EE918C2C4 /* GlobeMapView.swift */; };
+		42B0056ED54A4DE1ED27BE16 /* NowayIcon60@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = ACDED2CB3EF3C978EA94FE21 /* NowayIcon60@3x.png */; };
+		43FE60719F3B4B1F1170C502 /* FirstFrameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF85396CE7DA5CD2C0BB2DA8 /* FirstFrameView.swift */; };
+		46EFAE324DB54CB71F4E8148 /* NowayMyLocationButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFF4196AEBEE65715D5CB274 /* NowayMyLocationButton.swift */; };
+		4759209B759B92D7E3F66200 /* StereoVideoProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C695FE3544BC205364C1288F /* StereoVideoProcessor.swift */; };
+		484C27E37B482F6DB6D7D312 /* NowayOnboardingSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE99F5578147FBDA5CE2BC1 /* NowayOnboardingSceneView.swift */; };
+		4FC10B6D977005B26481FB74 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C16929C64D24B4D5B3F9A8C /* SettingsView.swift */; };
+		5317AD01362D4BA69C6ABD0B /* NowayLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F592A805045B823CCC5D880 /* NowayLocalization.swift */; };
+		53DC6E58AE1509077B7F6432 /* FirstFrameShader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951CC36F3CE7ECD889C37E1E /* FirstFrameShader.swift */; };
+		581E2D06344B3BE3F45AD189 /* NowayOnboardingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1F87E79A18BCC08E681FEE /* NowayOnboardingStore.swift */; };
+		5D35CE9108BBDD887650CBCC /* waymark.png in Resources */ = {isa = PBXBuildFile; fileRef = A7C94B334C138DC1396EDC43 /* waymark.png */; };
+		5FDAE14649D319DBEF6ABEA7 /* NowaySceneInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FC0EA6853E6D9D4CF52963 /* NowaySceneInstaller.swift */; };
+		618C5AF693F81B4273E6C622 /* NowayIcon76@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AACE4DFE06CA011CC7E92F97 /* NowayIcon76@2x.png */; };
+		6B8D3B70D8945A9FBB21A5FB /* ClipPlacementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6D5AC567F60DDD2B1D7233 /* ClipPlacementView.swift */; };
+		6C775FC28A4C08C0F5890C50 /* SplatShader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A25CF9BEF3517B645D0A1942 /* SplatShader.swift */; };
+		6C89239B79F47A74FED638E3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FCBCB0BBBCF731B817D08F8E /* PrivacyInfo.xcprivacy */; };
+		72ED279558B946A007C0DFC6 /* AudioFadeIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB9C3C6AB3AF4EB731C68AB /* AudioFadeIn.swift */; };
+		77BA8578E17DC0DFBF4D10CF /* SplatVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC554AAF079CFD1B78B7FBD /* SplatVideoPlayer.swift */; };
+		7A8BCA91BECFEC2A4287B110 /* MemoryTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF4AAC82AD01FDDD7D38B562 /* MemoryTimeline.swift */; };
+		7AFC560CDF77092EE7096A04 /* NowayLegal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61A27160F76F67BAD2DF4BF5 /* NowayLegal.swift */; };
+		86793066ECC261C32C6361EC /* NowayPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52296E587C128BB66043563C /* NowayPreferences.swift */; };
+		89FB42276F2E4669A0483BA4 /* NowayPanoramaExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 076AD24C623D70E59536C445 /* NowayPanoramaExport.swift */; };
+		8A8419C43A448474EF171950 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1B33D4790F444F3A735B80 /* AccountView.swift */; };
+		8C2F1F56EB1B5AED0579A47D /* ParallaxMemoryWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 590525DD54F3C8A7D508C434 /* ParallaxMemoryWidget.swift */; };
+		96DA7E7540B22B87A58163A4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2A319ACE056CBBC4112017D /* Assets.xcassets */; };
+		96EF18B4D36D84F5125A4729 /* ParallaxWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19A358ABAF35F03A77E9A25B /* ParallaxWidgetBundle.swift */; };
+		98A713453200AF6CEC6CA141 /* NowayLocationEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CC715209ABB276CF24B2F76 /* NowayLocationEditor.swift */; };
+		9BEB09862DE9BC3342DD1F30 /* ParallaxWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CE3679CDCE863645ABF4BB24 /* ParallaxWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		9E8F5FD67122E9D4D2ED8E24 /* NowayOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E413C1A3CD96730A1B982E5C /* NowayOnboardingView.swift */; };
+		9F38D02612E9AB8972A599C4 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0E22DDE055A91D3E857E2C2 /* WidgetKit.framework */; };
+		A04E0CC7105E06E02389E86E /* waymark-light.png in Resources */ = {isa = PBXBuildFile; fileRef = C37A8111291C0DDA5A7230E6 /* waymark-light.png */; };
+		A2C87419E004AEFB8A690C45 /* DepthVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D06B9FA07D623216ED7591B5 /* DepthVideoPlayer.swift */; };
+		B06A79A2A628426E31DE5A29 /* GlobeShader.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAFDDD051FFAE59CB9290A8 /* GlobeShader.swift */; };
+		B0D0995A896BA694DBDCC6E7 /* MetalVideoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B26E0D6A76855AF382B3AB06 /* MetalVideoView.swift */; };
+		B349A021CA8D9F267D583965 /* DepthTracks in Resources */ = {isa = PBXBuildFile; fileRef = C4A9AE705E87431F53CA855E /* DepthTracks */; };
+		B47C5E17B50BF1F3C0E9C75F /* ClipRecorderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 054795705669DCB72E961C33 /* ClipRecorderModel.swift */; };
+		B886AC95C9C3159D7E2B2947 /* VideoMeshScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9B01786EAA9FFF7CB0A9350 /* VideoMeshScene.swift */; };
+		BA351AB2FAEC652EEFEDBEC8 /* ClipRecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20E4DC897B57FF22B28B80FD /* ClipRecorderView.swift */; };
+		C0AFF1309BE7B85F0A391EAF /* NowayAPIConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0A21C8D032888DC9F07683 /* NowayAPIConfiguration.swift */; };
+		C2C99B198578814AC8698049 /* NowayTiltParallax.swift in Sources */ = {isa = PBXBuildFile; fileRef = 109C9E8E6DFDB333330157A2 /* NowayTiltParallax.swift */; };
+		C70B3E7B08CE8817F2C36B80 /* SplatFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3A4BAD9D2D2867089F40D55 /* SplatFeedView.swift */; };
+		CA90383A4C6274DA46DD93AD /* NowayMediaDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = E388FA9525A63FC45BE9A3E0 /* NowayMediaDownloader.swift */; };
+		CB229B530069BE389A95CD87 /* NowayGlobeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 922C33333A3C57BC06512B31 /* NowayGlobeView.swift */; };
+		CD7338BF34C9D4ABF03E9C66 /* NowayGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD202F722530BB99043E6967 /* NowayGallery.swift */; };
+		CDAFFC1AD6614F4788E34C10 /* SpatialVideoLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0654F6079EDA7C1170304EC /* SpatialVideoLibraryView.swift */; };
+		CEE8A06966FF41B2EE059B1C /* CameraDebugView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1F75FC52EF22F8CCE0CDD55 /* CameraDebugView.swift */; };
+		D0841F69FBADAE084A05B8A4 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD8902BF2030DC0063CCD598 /* PlayerView.swift */; };
+		D5BE3300AC2DC76FE047D71B /* NowayGlobe in Resources */ = {isa = PBXBuildFile; fileRef = 334E02DB2642F3239FCEF1A0 /* NowayGlobe */; };
+		D6754B43CA907FECF0A95A4B /* DeveloperSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B869DE0556A0BB79A0A6664 /* DeveloperSettingsView.swift */; };
+		D6941513C939BF8E7757D2DF /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 748BEBB38F9E513F919FD322 /* SwiftUI.framework */; };
+		DCE30FDF2D099605494EFCCC /* NowayIcon60@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = AB326EC77EA959EE7123F97A /* NowayIcon60@2x.png */; };
+		DD1C98ECE11CAC7CEFBB69D7 /* WelcomeInk.pdf in Resources */ = {isa = PBXBuildFile; fileRef = C69994C2F431DB26A98673C0 /* WelcomeInk.pdf */; };
+		E62CBCAB61D234055C1DA54A /* Onboarding in Resources */ = {isa = PBXBuildFile; fileRef = 202407E95E71212E3684A5DA /* Onboarding */; };
+		E974A720CE265D876F406404 /* NowayLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 793B6F228C7C9E58A573A593 /* NowayLanguage.swift */; };
+		EB6A24EA51287AE6CBBDD597 /* PlayerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 439654802FEA89A76AAEB410 /* PlayerModel.swift */; };
+		EBBAFDEC4823FB1501ACE215 /* FeedPosterCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE78C47DF7CE79718D6616B7 /* FeedPosterCache.swift */; };
+		F639ECDFD41FAF357E47F2D3 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A816B2DC31B8DA3C68D9501 /* LibraryView.swift */; };
+		F7830D7143292665475E6B7A /* FeedVideos in Resources */ = {isa = PBXBuildFile; fileRef = B0328CBDC7BE42F78DDA5AFD /* FeedVideos */; };
+		F8808876F509A3EA241ED8F8 /* NowayWelcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFF933B96F33B99CFC53AEF1 /* NowayWelcome.swift */; };
+		FAF103A0EEDA3FA0909B079B /* NowayMemoryNudge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33D3E23EAE0375AFFA52C8CA /* NowayMemoryNudge.swift */; };
+		FC064E8E0F0072143C3F93C0 /* NowayAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F14D5845F9B3F4DDEEECF95B /* NowayAPIClient.swift */; };
+		FE73F2354768293F10DC28E2 /* NowayUserLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54A073F57B379D3D87296CEC /* NowayUserLocation.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		92E00CEC077560CB65DDEE6E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9DEF9E027A2E07998ECC87A6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2627EDB3F2FEE5C6E43A32ED;
+			remoteInfo = ParallaxWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E1275970308C076B128B1722 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				9BEB09862DE9BC3342DD1F30 /* ParallaxWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		054795705669DCB72E961C33 /* ClipRecorderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipRecorderModel.swift; sourceTree = "<group>"; };
+		076AD24C623D70E59536C445 /* NowayPanoramaExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayPanoramaExport.swift; sourceTree = "<group>"; };
+		08727FA5848AD080730FC9ED /* NowayPanoramaRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayPanoramaRecorder.swift; sourceTree = "<group>"; };
+		0FC554AAF079CFD1B78B7FBD /* SplatVideoPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplatVideoPlayer.swift; sourceTree = "<group>"; };
+		109C9E8E6DFDB333330157A2 /* NowayTiltParallax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayTiltParallax.swift; sourceTree = "<group>"; };
+		1943E25071934E16E6B1E761 /* waymark-dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "waymark-dark.png"; sourceTree = "<group>"; };
+		19A358ABAF35F03A77E9A25B /* ParallaxWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParallaxWidgetBundle.swift; sourceTree = "<group>"; };
+		1C866E98B43AE0061E9457E3 /* ClipLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipLibrary.swift; sourceTree = "<group>"; };
+		202407E95E71212E3684A5DA /* Onboarding */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Onboarding; path = App/Onboarding; sourceTree = SOURCE_ROOT; };
+		20E4DC897B57FF22B28B80FD /* ClipRecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipRecorderView.swift; sourceTree = "<group>"; };
+		26816624970362EBDCDA25FC /* NowayIcon83.5@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "NowayIcon83.5@2x.png"; sourceTree = "<group>"; };
+		334E02DB2642F3239FCEF1A0 /* NowayGlobe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = NowayGlobe; path = App/NowayGlobe; sourceTree = SOURCE_ROOT; };
+		33D3E23EAE0375AFFA52C8CA /* NowayMemoryNudge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayMemoryNudge.swift; sourceTree = "<group>"; };
+		42FC0EA6853E6D9D4CF52963 /* NowaySceneInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowaySceneInstaller.swift; sourceTree = "<group>"; };
+		439654802FEA89A76AAEB410 /* PlayerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModel.swift; sourceTree = "<group>"; };
+		4D55F8D72D3EA4C48FDE3E16 /* CameraDebugProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDebugProjection.swift; sourceTree = "<group>"; };
+		52296E587C128BB66043563C /* NowayPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayPreferences.swift; sourceTree = "<group>"; };
+		54A073F57B379D3D87296CEC /* NowayUserLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayUserLocation.swift; sourceTree = "<group>"; };
+		56DEEA181C19811F5D8F9D37 /* NowayProcessingStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayProcessingStorage.swift; sourceTree = "<group>"; };
+		590525DD54F3C8A7D508C434 /* ParallaxMemoryWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParallaxMemoryWidget.swift; sourceTree = "<group>"; };
+		5A0A21C8D032888DC9F07683 /* NowayAPIConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayAPIConfiguration.swift; sourceTree = "<group>"; };
+		5A816B2DC31B8DA3C68D9501 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		60A1CA885D8C9681888987C0 /* NowayOnboardingSceneCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayOnboardingSceneCache.swift; sourceTree = "<group>"; };
+		61A27160F76F67BAD2DF4BF5 /* NowayLegal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayLegal.swift; sourceTree = "<group>"; };
+		6C16929C64D24B4D5B3F9A8C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		6F592A805045B823CCC5D880 /* NowayLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayLocalization.swift; sourceTree = "<group>"; };
+		748BEBB38F9E513F919FD322 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		752E3CC7A70B13B54075DEB6 /* ArchiveGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveGalleryView.swift; sourceTree = "<group>"; };
+		793B6F228C7C9E58A573A593 /* NowayLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayLanguage.swift; sourceTree = "<group>"; };
+		7B869DE0556A0BB79A0A6664 /* DeveloperSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperSettingsView.swift; sourceTree = "<group>"; };
+		858162D420AAA644CB6ACDA0 /* NowayIcon76.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = NowayIcon76.png; sourceTree = "<group>"; };
+		8CC715209ABB276CF24B2F76 /* NowayLocationEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayLocationEditor.swift; sourceTree = "<group>"; };
+		920B031E61420D602E295098 /* NowayNavigationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayNavigationRequest.swift; sourceTree = "<group>"; };
+		922C33333A3C57BC06512B31 /* NowayGlobeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayGlobeView.swift; sourceTree = "<group>"; };
+		9352A0E16C3286DDA89302C3 /* MemoryWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryWidgetView.swift; sourceTree = "<group>"; };
+		946089DAB75EF82FE5A47642 /* SyntheticWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyntheticWindowView.swift; sourceTree = "<group>"; };
+		951CC36F3CE7ECD889C37E1E /* FirstFrameShader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstFrameShader.swift; sourceTree = "<group>"; };
+		A08FC7308CB575E15F2AE6D9 /* NowayAPIModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayAPIModels.swift; sourceTree = "<group>"; };
+		A25CF9BEF3517B645D0A1942 /* SplatShader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplatShader.swift; sourceTree = "<group>"; };
+		A7C94B334C138DC1396EDC43 /* waymark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = waymark.png; sourceTree = "<group>"; };
+		AACE4DFE06CA011CC7E92F97 /* NowayIcon76@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "NowayIcon76@2x.png"; sourceTree = "<group>"; };
+		AB326EC77EA959EE7123F97A /* NowayIcon60@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "NowayIcon60@2x.png"; sourceTree = "<group>"; };
+		ABB9D6A3832FC219798AB5C8 /* Parallax.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Parallax.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		ACDED2CB3EF3C978EA94FE21 /* NowayIcon60@3x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "NowayIcon60@3x.png"; sourceTree = "<group>"; };
+		AD202F722530BB99043E6967 /* NowayGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayGallery.swift; sourceTree = "<group>"; };
+		AD2D3C58FC3FF497E2883160 /* ParallaxSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParallaxSceneView.swift; sourceTree = "<group>"; };
+		AD8902BF2030DC0063CCD598 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
+		AE1F87E79A18BCC08E681FEE /* NowayOnboardingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayOnboardingStore.swift; sourceTree = "<group>"; };
+		AFF933B96F33B99CFC53AEF1 /* NowayWelcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayWelcome.swift; sourceTree = "<group>"; };
+		B0328CBDC7BE42F78DDA5AFD /* FeedVideos */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FeedVideos; path = App/FeedVideos; sourceTree = SOURCE_ROOT; };
+		B1F75FC52EF22F8CCE0CDD55 /* CameraDebugView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDebugView.swift; sourceTree = "<group>"; };
+		B26E0D6A76855AF382B3AB06 /* MetalVideoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalVideoView.swift; sourceTree = "<group>"; };
+		C0E22DDE055A91D3E857E2C2 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		C2A319ACE056CBBC4112017D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C37A8111291C0DDA5A7230E6 /* waymark-light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "waymark-light.png"; sourceTree = "<group>"; };
+		C4A9AE705E87431F53CA855E /* DepthTracks */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DepthTracks; path = App/DepthTracks; sourceTree = SOURCE_ROOT; };
+		C695FE3544BC205364C1288F /* StereoVideoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StereoVideoProcessor.swift; sourceTree = "<group>"; };
+		C69994C2F431DB26A98673C0 /* WelcomeInk.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = WelcomeInk.pdf; sourceTree = "<group>"; };
+		CBFF6CF4D0E0B17D04AF1262 /* NowayMapPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayMapPreview.swift; sourceTree = "<group>"; };
+		CC1B33D4790F444F3A735B80 /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
+		CE3679CDCE863645ABF4BB24 /* ParallaxWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ParallaxWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		CE78C47DF7CE79718D6616B7 /* FeedPosterCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedPosterCache.swift; sourceTree = "<group>"; };
+		CF4AAC82AD01FDDD7D38B562 /* MemoryTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryTimeline.swift; sourceTree = "<group>"; };
+		CF85396CE7DA5CD2C0BB2DA8 /* FirstFrameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstFrameView.swift; sourceTree = "<group>"; };
+		D06B9FA07D623216ED7591B5 /* DepthVideoPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthVideoPlayer.swift; sourceTree = "<group>"; };
+		D11DCB68A25EBC5EE918C2C4 /* GlobeMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobeMapView.swift; sourceTree = "<group>"; };
+		D3A4BAD9D2D2867089F40D55 /* SplatFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplatFeedView.swift; sourceTree = "<group>"; };
+		D9B01786EAA9FFF7CB0A9350 /* VideoMeshScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMeshScene.swift; sourceTree = "<group>"; };
+		DBB9C3C6AB3AF4EB731C68AB /* AudioFadeIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFadeIn.swift; sourceTree = "<group>"; };
+		E0654F6079EDA7C1170304EC /* SpatialVideoLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialVideoLibraryView.swift; sourceTree = "<group>"; };
+		E388FA9525A63FC45BE9A3E0 /* NowayMediaDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayMediaDownloader.swift; sourceTree = "<group>"; };
+		E413C1A3CD96730A1B982E5C /* NowayOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayOnboardingView.swift; sourceTree = "<group>"; };
+		E881F377AAABEB9958052E9B /* ParallaxApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParallaxApp.swift; sourceTree = "<group>"; };
+		EC6D5AC567F60DDD2B1D7233 /* ClipPlacementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipPlacementView.swift; sourceTree = "<group>"; };
+		ED305139596DDFED54C4DD99 /* swift */ = {isa = PBXFileReference; lastKnownFileType = folder; name = swift; path = .; sourceTree = SOURCE_ROOT; };
+		EF2E208957E9BFE91D49A07D /* LayeredStillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayeredStillView.swift; sourceTree = "<group>"; };
+		EFAFDDD051FFAE59CB9290A8 /* GlobeShader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobeShader.swift; sourceTree = "<group>"; };
+		EFE99F5578147FBDA5CE2BC1 /* NowayOnboardingSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayOnboardingSceneView.swift; sourceTree = "<group>"; };
+		EFF4196AEBEE65715D5CB274 /* NowayMyLocationButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayMyLocationButton.swift; sourceTree = "<group>"; };
+		F14D5845F9B3F4DDEEECF95B /* NowayAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayAPIClient.swift; sourceTree = "<group>"; };
+		F86108A994146587E363E1BD /* NowayProcessingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayProcessingStore.swift; sourceTree = "<group>"; };
+		FB9C0523F5F4BABDADC9F7F5 /* NowayAppleAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowayAppleAccount.swift; sourceTree = "<group>"; };
+		FCBCB0BBBCF731B817D08F8E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		59A629B1C8DAE415AEE9DA5F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				33168927A810DFC92028DF39 /* ParallaxKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B58EDD5B62A00E6710A29EBB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0321395DC9AB5C1E45679E6C /* ParallaxKit in Frameworks */,
+				9F38D02612E9AB8972A599C4 /* WidgetKit.framework in Frameworks */,
+				D6941513C939BF8E7757D2DF /* SwiftUI.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		08E257A91D79B29BEF09D1A2 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				ED305139596DDFED54C4DD99 /* swift */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		2C5CC5A722E436155DE68C50 /* NowayIcon */ = {
+			isa = PBXGroup;
+			children = (
+				1943E25071934E16E6B1E761 /* waymark-dark.png */,
+				C37A8111291C0DDA5A7230E6 /* waymark-light.png */,
+				A7C94B334C138DC1396EDC43 /* waymark.png */,
+			);
+			path = NowayIcon;
+			sourceTree = "<group>";
+		};
+		3D3B884E1A020A2E489D2F82 /* Processing */ = {
+			isa = PBXGroup;
+			children = (
+				F14D5845F9B3F4DDEEECF95B /* NowayAPIClient.swift */,
+				5A0A21C8D032888DC9F07683 /* NowayAPIConfiguration.swift */,
+				A08FC7308CB575E15F2AE6D9 /* NowayAPIModels.swift */,
+				E388FA9525A63FC45BE9A3E0 /* NowayMediaDownloader.swift */,
+				56DEEA181C19811F5D8F9D37 /* NowayProcessingStorage.swift */,
+				F86108A994146587E363E1BD /* NowayProcessingStore.swift */,
+				42FC0EA6853E6D9D4CF52963 /* NowaySceneInstaller.swift */,
+			);
+			path = Processing;
+			sourceTree = "<group>";
+		};
+		43439EBE263759326201B793 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				748BEBB38F9E513F919FD322 /* SwiftUI.framework */,
+				C0E22DDE055A91D3E857E2C2 /* WidgetKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		4ABEC86CEFC0D0E4B9D7C601 /* Layered */ = {
+			isa = PBXGroup;
+			children = (
+				D06B9FA07D623216ED7591B5 /* DepthVideoPlayer.swift */,
+				951CC36F3CE7ECD889C37E1E /* FirstFrameShader.swift */,
+				CF85396CE7DA5CD2C0BB2DA8 /* FirstFrameView.swift */,
+				EF2E208957E9BFE91D49A07D /* LayeredStillView.swift */,
+				946089DAB75EF82FE5A47642 /* SyntheticWindowView.swift */,
+			);
+			path = Layered;
+			sourceTree = "<group>";
+		};
+		5E7B9D161F42E018009F4C69 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				93BB82AB6290BC48D2A6F952 /* ParallaxApp */,
+				9DF1B5EA22C2239974990F70 /* ParallaxWidget */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		67FC62C240E6933FFA159398 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				ABB9D6A3832FC219798AB5C8 /* Parallax.app */,
+				CE3679CDCE863645ABF4BB24 /* ParallaxWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		717CBA29351B8ED2844DEDF7 /* Localization */ = {
+			isa = PBXGroup;
+			children = (
+				793B6F228C7C9E58A573A593 /* NowayLanguage.swift */,
+				6F592A805045B823CCC5D880 /* NowayLocalization.swift */,
+			);
+			path = Localization;
+			sourceTree = "<group>";
+		};
+		75393C29EBB7C8C08BB471A6 = {
+			isa = PBXGroup;
+			children = (
+				CE6C1E14FCE122D82091F5C6 /* App */,
+				08E257A91D79B29BEF09D1A2 /* Packages */,
+				5E7B9D161F42E018009F4C69 /* Sources */,
+				43439EBE263759326201B793 /* Frameworks */,
+				67FC62C240E6933FFA159398 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7A9FAF174A014B76ACC9A50D /* Recording */ = {
+			isa = PBXGroup;
+			children = (
+				EC6D5AC567F60DDD2B1D7233 /* ClipPlacementView.swift */,
+				054795705669DCB72E961C33 /* ClipRecorderModel.swift */,
+				20E4DC897B57FF22B28B80FD /* ClipRecorderView.swift */,
+			);
+			path = Recording;
+			sourceTree = "<group>";
+		};
+		82629F9DF979220024D6D97B /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				CC1B33D4790F444F3A735B80 /* AccountView.swift */,
+				B1F75FC52EF22F8CCE0CDD55 /* CameraDebugView.swift */,
+				7B869DE0556A0BB79A0A6664 /* DeveloperSettingsView.swift */,
+				CE78C47DF7CE79718D6616B7 /* FeedPosterCache.swift */,
+				5A816B2DC31B8DA3C68D9501 /* LibraryView.swift */,
+				B26E0D6A76855AF382B3AB06 /* MetalVideoView.swift */,
+				FB9C0523F5F4BABDADC9F7F5 /* NowayAppleAccount.swift */,
+				AD202F722530BB99043E6967 /* NowayGallery.swift */,
+				922C33333A3C57BC06512B31 /* NowayGlobeView.swift */,
+				61A27160F76F67BAD2DF4BF5 /* NowayLegal.swift */,
+				8CC715209ABB276CF24B2F76 /* NowayLocationEditor.swift */,
+				CBFF6CF4D0E0B17D04AF1262 /* NowayMapPreview.swift */,
+				EFF4196AEBEE65715D5CB274 /* NowayMyLocationButton.swift */,
+				52296E587C128BB66043563C /* NowayPreferences.swift */,
+				109C9E8E6DFDB333330157A2 /* NowayTiltParallax.swift */,
+				54A073F57B379D3D87296CEC /* NowayUserLocation.swift */,
+				AFF933B96F33B99CFC53AEF1 /* NowayWelcome.swift */,
+				AD2D3C58FC3FF497E2883160 /* ParallaxSceneView.swift */,
+				AD8902BF2030DC0063CCD598 /* PlayerView.swift */,
+				6C16929C64D24B4D5B3F9A8C /* SettingsView.swift */,
+				E0654F6079EDA7C1170304EC /* SpatialVideoLibraryView.swift */,
+				D3A4BAD9D2D2867089F40D55 /* SplatFeedView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		93BB82AB6290BC48D2A6F952 /* ParallaxApp */ = {
+			isa = PBXGroup;
+			children = (
+				BB452B06DB8CDDA2BAAFD814 /* Archive */,
+				EF0BAA64DF109F85B1C6B77F /* Globe */,
+				4ABEC86CEFC0D0E4B9D7C601 /* Layered */,
+				717CBA29351B8ED2844DEDF7 /* Localization */,
+				B98F1E6797B8B700A0EDB4DF /* Notifications */,
+				9DDC2B1769004E69B7415A86 /* Onboarding */,
+				3D3B884E1A020A2E489D2F82 /* Processing */,
+				7A9FAF174A014B76ACC9A50D /* Recording */,
+				82629F9DF979220024D6D97B /* Views */,
+				DBB9C3C6AB3AF4EB731C68AB /* AudioFadeIn.swift */,
+				4D55F8D72D3EA4C48FDE3E16 /* CameraDebugProjection.swift */,
+				1C866E98B43AE0061E9457E3 /* ClipLibrary.swift */,
+				920B031E61420D602E295098 /* NowayNavigationRequest.swift */,
+				E881F377AAABEB9958052E9B /* ParallaxApp.swift */,
+				439654802FEA89A76AAEB410 /* PlayerModel.swift */,
+				A25CF9BEF3517B645D0A1942 /* SplatShader.swift */,
+				0FC554AAF079CFD1B78B7FBD /* SplatVideoPlayer.swift */,
+				C695FE3544BC205364C1288F /* StereoVideoProcessor.swift */,
+				D9B01786EAA9FFF7CB0A9350 /* VideoMeshScene.swift */,
+			);
+			path = ParallaxApp;
+			sourceTree = "<group>";
+		};
+		9DDC2B1769004E69B7415A86 /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				60A1CA885D8C9681888987C0 /* NowayOnboardingSceneCache.swift */,
+				EFE99F5578147FBDA5CE2BC1 /* NowayOnboardingSceneView.swift */,
+				AE1F87E79A18BCC08E681FEE /* NowayOnboardingStore.swift */,
+				E413C1A3CD96730A1B982E5C /* NowayOnboardingView.swift */,
+				076AD24C623D70E59536C445 /* NowayPanoramaExport.swift */,
+				08727FA5848AD080730FC9ED /* NowayPanoramaRecorder.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		9DF1B5EA22C2239974990F70 /* ParallaxWidget */ = {
+			isa = PBXGroup;
+			children = (
+				CF4AAC82AD01FDDD7D38B562 /* MemoryTimeline.swift */,
+				9352A0E16C3286DDA89302C3 /* MemoryWidgetView.swift */,
+				590525DD54F3C8A7D508C434 /* ParallaxMemoryWidget.swift */,
+				19A358ABAF35F03A77E9A25B /* ParallaxWidgetBundle.swift */,
+			);
+			path = ParallaxWidget;
+			sourceTree = "<group>";
+		};
+		B6FEC4C8E06816FEC8C2FB67 /* HomeScreenIcons */ = {
+			isa = PBXGroup;
+			children = (
+				AB326EC77EA959EE7123F97A /* NowayIcon60@2x.png */,
+				ACDED2CB3EF3C978EA94FE21 /* NowayIcon60@3x.png */,
+				858162D420AAA644CB6ACDA0 /* NowayIcon76.png */,
+				AACE4DFE06CA011CC7E92F97 /* NowayIcon76@2x.png */,
+				26816624970362EBDCDA25FC /* NowayIcon83.5@2x.png */,
+			);
+			path = HomeScreenIcons;
+			sourceTree = "<group>";
+		};
+		B98F1E6797B8B700A0EDB4DF /* Notifications */ = {
+			isa = PBXGroup;
+			children = (
+				33D3E23EAE0375AFFA52C8CA /* NowayMemoryNudge.swift */,
+			);
+			path = Notifications;
+			sourceTree = "<group>";
+		};
+		BB452B06DB8CDDA2BAAFD814 /* Archive */ = {
+			isa = PBXGroup;
+			children = (
+				752E3CC7A70B13B54075DEB6 /* ArchiveGalleryView.swift */,
+			);
+			path = Archive;
+			sourceTree = "<group>";
+		};
+		CE6C1E14FCE122D82091F5C6 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B6FEC4C8E06816FEC8C2FB67 /* HomeScreenIcons */,
+				2C5CC5A722E436155DE68C50 /* NowayIcon */,
+				C2A319ACE056CBBC4112017D /* Assets.xcassets */,
+				C4A9AE705E87431F53CA855E /* DepthTracks */,
+				B0328CBDC7BE42F78DDA5AFD /* FeedVideos */,
+				334E02DB2642F3239FCEF1A0 /* NowayGlobe */,
+				202407E95E71212E3684A5DA /* Onboarding */,
+				FCBCB0BBBCF731B817D08F8E /* PrivacyInfo.xcprivacy */,
+				C69994C2F431DB26A98673C0 /* WelcomeInk.pdf */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		EF0BAA64DF109F85B1C6B77F /* Globe */ = {
+			isa = PBXGroup;
+			children = (
+				D11DCB68A25EBC5EE918C2C4 /* GlobeMapView.swift */,
+				EFAFDDD051FFAE59CB9290A8 /* GlobeShader.swift */,
+			);
+			path = Globe;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		23381A1C861EBCD909849851 /* Parallax */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 30BE53919E049A99490921F5 /* Build configuration list for PBXNativeTarget "Parallax" */;
+			buildPhases = (
+				EBD3AE96FAB1C902815C1CAE /* Sources */,
+				A134B0CE627FB738B6FC11C4 /* Resources */,
+				59A629B1C8DAE415AEE9DA5F /* Frameworks */,
+				E1275970308C076B128B1722 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9A795AAC214179A91D7123D4 /* PBXTargetDependency */,
+			);
+			name = Parallax;
+			packageProductDependencies = (
+				21EF2400BB5566E54C5EE7D3 /* ParallaxKit */,
+			);
+			productName = Parallax;
+			productReference = ABB9D6A3832FC219798AB5C8 /* Parallax.app */;
+			productType = "com.apple.product-type.application";
+		};
+		2627EDB3F2FEE5C6E43A32ED /* ParallaxWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CE11C5D5CED6B720EC1922C7 /* Build configuration list for PBXNativeTarget "ParallaxWidget" */;
+			buildPhases = (
+				612F8C021CA95C8BCA5C64A9 /* Sources */,
+				6132BCC8B25FE39168EFF248 /* Resources */,
+				B58EDD5B62A00E6710A29EBB /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ParallaxWidget;
+			packageProductDependencies = (
+				57BB4CE9AA3D35F855729A39 /* ParallaxKit */,
+			);
+			productName = ParallaxWidget;
+			productReference = CE3679CDCE863645ABF4BB24 /* ParallaxWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		9DEF9E027A2E07998ECC87A6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					23381A1C861EBCD909849851 = {
+						DevelopmentTeam = 3H3FXM3VSF;
+						ProvisioningStyle = Automatic;
+					};
+					2627EDB3F2FEE5C6E43A32ED = {
+						DevelopmentTeam = 3H3FXM3VSF;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = B89EF769D3CCE9F254BA3B79 /* Build configuration list for PBXProject "Parallax" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 75393C29EBB7C8C08BB471A6;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5AB747935C090E959803D3FB /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 67FC62C240E6933FFA159398 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				23381A1C861EBCD909849851 /* Parallax */,
+				2627EDB3F2FEE5C6E43A32ED /* ParallaxWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		6132BCC8B25FE39168EFF248 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				16B2B14A421D5D3A5F8C4E04 /* waymark-light.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A134B0CE627FB738B6FC11C4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				96DA7E7540B22B87A58163A4 /* Assets.xcassets in Resources */,
+				B349A021CA8D9F267D583965 /* DepthTracks in Resources */,
+				F7830D7143292665475E6B7A /* FeedVideos in Resources */,
+				D5BE3300AC2DC76FE047D71B /* NowayGlobe in Resources */,
+				DCE30FDF2D099605494EFCCC /* NowayIcon60@2x.png in Resources */,
+				42B0056ED54A4DE1ED27BE16 /* NowayIcon60@3x.png in Resources */,
+				1C99F9CDCE9654821FF577F8 /* NowayIcon76.png in Resources */,
+				618C5AF693F81B4273E6C622 /* NowayIcon76@2x.png in Resources */,
+				0E5CEBD29A067CDD12C3B6D8 /* NowayIcon83.5@2x.png in Resources */,
+				E62CBCAB61D234055C1DA54A /* Onboarding in Resources */,
+				6C89239B79F47A74FED638E3 /* PrivacyInfo.xcprivacy in Resources */,
+				DD1C98ECE11CAC7CEFBB69D7 /* WelcomeInk.pdf in Resources */,
+				1EC7346BC0D4867B595150D0 /* waymark-dark.png in Resources */,
+				A04E0CC7105E06E02389E86E /* waymark-light.png in Resources */,
+				5D35CE9108BBDD887650CBCC /* waymark.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		612F8C021CA95C8BCA5C64A9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A8BCA91BECFEC2A4287B110 /* MemoryTimeline.swift in Sources */,
+				345D4981106BD8D45B71AF41 /* MemoryWidgetView.swift in Sources */,
+				8C2F1F56EB1B5AED0579A47D /* ParallaxMemoryWidget.swift in Sources */,
+				96EF18B4D36D84F5125A4729 /* ParallaxWidgetBundle.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EBD3AE96FAB1C902815C1CAE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8A8419C43A448474EF171950 /* AccountView.swift in Sources */,
+				30E89D306560B96B085147D7 /* ArchiveGalleryView.swift in Sources */,
+				72ED279558B946A007C0DFC6 /* AudioFadeIn.swift in Sources */,
+				0102F9564521B8697E74C638 /* CameraDebugProjection.swift in Sources */,
+				CEE8A06966FF41B2EE059B1C /* CameraDebugView.swift in Sources */,
+				0CD5D34D4E0A952F8C8ECAD6 /* ClipLibrary.swift in Sources */,
+				6B8D3B70D8945A9FBB21A5FB /* ClipPlacementView.swift in Sources */,
+				B47C5E17B50BF1F3C0E9C75F /* ClipRecorderModel.swift in Sources */,
+				BA351AB2FAEC652EEFEDBEC8 /* ClipRecorderView.swift in Sources */,
+				A2C87419E004AEFB8A690C45 /* DepthVideoPlayer.swift in Sources */,
+				D6754B43CA907FECF0A95A4B /* DeveloperSettingsView.swift in Sources */,
+				EBBAFDEC4823FB1501ACE215 /* FeedPosterCache.swift in Sources */,
+				53DC6E58AE1509077B7F6432 /* FirstFrameShader.swift in Sources */,
+				43FE60719F3B4B1F1170C502 /* FirstFrameView.swift in Sources */,
+				42AF641B3D04D885B7445731 /* GlobeMapView.swift in Sources */,
+				B06A79A2A628426E31DE5A29 /* GlobeShader.swift in Sources */,
+				0986B439163E6B1A1C3E441F /* LayeredStillView.swift in Sources */,
+				F639ECDFD41FAF357E47F2D3 /* LibraryView.swift in Sources */,
+				B0D0995A896BA694DBDCC6E7 /* MetalVideoView.swift in Sources */,
+				FC064E8E0F0072143C3F93C0 /* NowayAPIClient.swift in Sources */,
+				C0AFF1309BE7B85F0A391EAF /* NowayAPIConfiguration.swift in Sources */,
+				273F48B6D0173AA962705C22 /* NowayAPIModels.swift in Sources */,
+				38E87D9ED7BA621E2672E7A7 /* NowayAppleAccount.swift in Sources */,
+				CD7338BF34C9D4ABF03E9C66 /* NowayGallery.swift in Sources */,
+				CB229B530069BE389A95CD87 /* NowayGlobeView.swift in Sources */,
+				E974A720CE265D876F406404 /* NowayLanguage.swift in Sources */,
+				7AFC560CDF77092EE7096A04 /* NowayLegal.swift in Sources */,
+				5317AD01362D4BA69C6ABD0B /* NowayLocalization.swift in Sources */,
+				98A713453200AF6CEC6CA141 /* NowayLocationEditor.swift in Sources */,
+				232DC4FC2AFDE2012B1AF4E8 /* NowayMapPreview.swift in Sources */,
+				CA90383A4C6274DA46DD93AD /* NowayMediaDownloader.swift in Sources */,
+				FAF103A0EEDA3FA0909B079B /* NowayMemoryNudge.swift in Sources */,
+				46EFAE324DB54CB71F4E8148 /* NowayMyLocationButton.swift in Sources */,
+				21569E635288F0941B0D7591 /* NowayNavigationRequest.swift in Sources */,
+				38553E88326866C113E4B69C /* NowayOnboardingSceneCache.swift in Sources */,
+				484C27E37B482F6DB6D7D312 /* NowayOnboardingSceneView.swift in Sources */,
+				581E2D06344B3BE3F45AD189 /* NowayOnboardingStore.swift in Sources */,
+				9E8F5FD67122E9D4D2ED8E24 /* NowayOnboardingView.swift in Sources */,
+				89FB42276F2E4669A0483BA4 /* NowayPanoramaExport.swift in Sources */,
+				3AD3CB1E4EEFE0FB1E88B82A /* NowayPanoramaRecorder.swift in Sources */,
+				86793066ECC261C32C6361EC /* NowayPreferences.swift in Sources */,
+				34267D0565A6B0CCE9C4DF7E /* NowayProcessingStorage.swift in Sources */,
+				2BF2FED528EF4F1D6D3F6C30 /* NowayProcessingStore.swift in Sources */,
+				5FDAE14649D319DBEF6ABEA7 /* NowaySceneInstaller.swift in Sources */,
+				C2C99B198578814AC8698049 /* NowayTiltParallax.swift in Sources */,
+				FE73F2354768293F10DC28E2 /* NowayUserLocation.swift in Sources */,
+				F8808876F509A3EA241ED8F8 /* NowayWelcome.swift in Sources */,
+				05BDA226F5350114864413D8 /* ParallaxApp.swift in Sources */,
+				30D2A0AC8E704A530CB1BE1E /* ParallaxSceneView.swift in Sources */,
+				EB6A24EA51287AE6CBBDD597 /* PlayerModel.swift in Sources */,
+				D0841F69FBADAE084A05B8A4 /* PlayerView.swift in Sources */,
+				4FC10B6D977005B26481FB74 /* SettingsView.swift in Sources */,
+				CDAFFC1AD6614F4788E34C10 /* SpatialVideoLibraryView.swift in Sources */,
+				C70B3E7B08CE8817F2C36B80 /* SplatFeedView.swift in Sources */,
+				6C775FC28A4C08C0F5890C50 /* SplatShader.swift in Sources */,
+				77BA8578E17DC0DFBF4D10CF /* SplatVideoPlayer.swift in Sources */,
+				4759209B759B92D7E3F66200 /* StereoVideoProcessor.swift in Sources */,
+				11BB7C8F9F238C0D776CD707 /* SyntheticWindowView.swift in Sources */,
+				B886AC95C9C3159D7E2B2947 /* VideoMeshScene.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9A795AAC214179A91D7123D4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2627EDB3F2FEE5C6E43A32ED /* ParallaxWidget */;
+			targetProxy = 92E00CEC077560CB65DDEE6E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		07F883C2B00591CFCB011950 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		6060C16B51F22E0329429A70 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 3H3FXM3VSF;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/ParallaxWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wtf403.noway.widget;
+				PRODUCT_NAME = ParallaxWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		6957EB5DB0F074B7241548DC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Noway.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 3H3FXM3VSF;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wtf403.noway;
+				PRODUCT_NAME = Parallax;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(NOWAY_INTERNAL_PREVIEW_CONDITION)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		89FFD37EB96ED511920F23E1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B85D099F757A36E6C44A8B64 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 3H3FXM3VSF;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/ParallaxWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wtf403.noway.widget;
+				PRODUCT_NAME = ParallaxWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		D69EB787518D57977FEABC79 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "$(NOWAY_RELEASE_ENTITLEMENTS)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 3H3FXM3VSF;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				NOWAY_RELEASE_ENTITLEMENTS = App/Noway.entitlements;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wtf403.noway;
+				PRODUCT_NAME = Parallax;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(NOWAY_PUSH_CONDITION)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		30BE53919E049A99490921F5 /* Build configuration list for PBXNativeTarget "Parallax" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6957EB5DB0F074B7241548DC /* Debug */,
+				D69EB787518D57977FEABC79 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B89EF769D3CCE9F254BA3B79 /* Build configuration list for PBXProject "Parallax" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				89FFD37EB96ED511920F23E1 /* Debug */,
+				07F883C2B00591CFCB011950 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CE11C5D5CED6B720EC1922C7 /* Build configuration list for PBXNativeTarget "ParallaxWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B85D099F757A36E6C44A8B64 /* Debug */,
+				6060C16B51F22E0329429A70 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5AB747935C090E959803D3FB /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		21EF2400BB5566E54C5EE7D3 /* ParallaxKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ParallaxKit;
+		};
+		57BB4CE9AA3D35F855729A39 /* ParallaxKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ParallaxKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 9DEF9E027A2E07998ECC87A6 /* Project object */;
+}

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "job_id": "E11-anyview-challenger-1797549438",
+  "requested_gpu": "A100",
+  "experiment": "E11-anyview-challenger",
+  "input": "/Users/wtf403/masters/swift/App/DepthTracks/2/source.mp4",
+  "input_sha256": "35b8bda69edfe50cd8bb8094bb5efdb153fea3f6d6823fa05dd2c7900fab5819",
+  "source_revision": "4f5ae23172ba60fd7bc11ef671cca678842c7072",
+  "model_checkpoint": "research/../.spatial-env/vda.pth",
+  "command": [
+    "python",
+    "-m",
+    "spatial_lab",
+    "prepare",
+    "--clip",
+    "input",
+    "--device",
+    "cuda"
+  ],
+  "created_utc": "2026-12-17T23:17:19Z"
+}

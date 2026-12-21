@@ -54,6 +54,11 @@ struct AccountView: View {
     @State private var confirmDelete = false
     @State private var accountBusy = false
     @State private var accountError = false
+    @State private var store = NowayProcessingStore.shared
+    /// Whether the archived-videos bottom sheet is open.
+    @State private var showArchive = false
+    /// The trash entry whose restore is running, so its row cannot be tapped twice.
+    @State private var restoringJobID: String?
 
     var body: some View {
         NavigationStack {
@@ -122,12 +127,19 @@ struct AccountView: View {
             NowayRemotePushSettings()
             captureSection
             playbackSection
+            archiveSection
             // Resizable gap: grows to push sign out to the bottom on tall
             // screens, shrinks to its minimum when the settings overflow and
             // the view scrolls.
             Spacer(minLength: 32)
                 .frame(maxWidth: .infinity)
             sessionSection
+        }
+        .sheet(isPresented: $showArchive) {
+            ArchivedVideosSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.thinMaterial)
         }
     }
 
@@ -139,15 +151,12 @@ struct AccountView: View {
                     get: { headTrackingByDefault || pendingHeadTrackingOptIn != nil },
                     set: { enabled in setHeadTrackingDefault(enabled) }
                 )) {
-                    Label(NowayLocalized("Head-tracked parallax"), systemImage: "camera")
+                    Label(NowayLocalized("Default camera parallax"), systemImage: "camera")
                 }
                 .accessibilityIdentifier("settings.headTracking")
                 .accessibilityHint(NowayLocalized("Sets the default for new feed sessions."))
-                NowayText("When you open the feed, use the front camera to shift the view as you move your head.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
                 if cameraStatus == .denied || cameraStatus == .restricted {
-                    NowayText("Camera access is off. Head-tracked parallax needs camera access.")
+                    NowayText("Camera access is off. Default camera parallax needs camera access.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -156,6 +165,40 @@ struct AccountView: View {
             .padding(.vertical, 12)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
         }
+    }
+
+    /// Archived videos live in a bottom sheet: the row shows how many are
+    /// waiting, and each one can be restored from there.
+    private var archiveSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle(NowayLocalized("Your videos"))
+            Button {
+                showArchive = true
+            } label: {
+                HStack(spacing: 12) {
+                    Label(NowayLocalized("Archived videos"), systemImage: "archivebox")
+                    Spacer(minLength: 12)
+                    if store.isLoadingTrash && store.trash.isEmpty {
+                        ProgressView().controlSize(.small)
+                    } else if store.trash.count + NowaySampleArchive.shared.entries.count > 0 {
+                        Text("\(store.trash.count + NowaySampleArchive.shared.entries.count)")
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+            .accessibilityHint(NowayLocalized("Opens archived videos you can restore."))
+            .accessibilityIdentifier("settings.archive.open")
+        }
+        .task { await store.refreshTrash() }
     }
 
     /// Only an explicit switch-on may prompt. Preferences never starts an AR
@@ -346,13 +389,31 @@ struct AccountView: View {
                 } else {
                     NowayPrivateLibraryNotice()
                 }
-                Button(NowayLocalized("Sign out")) { finishAccount(delete: false) }
-                    .buttonStyle(.glass)
-                Button(NowayLocalized("Delete account"), role: .destructive) { confirmDelete = true }
-                    .buttonStyle(.glass)
+                Button {
+                    finishAccount(delete: false)
+                } label: {
+                    Label(NowayLocalized("Sign out"), systemImage: "person.crop.circle.badge.xmark")
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.black)
+                Button {
+                    confirmDelete = true
+                } label: {
+                    Text(NowayLocalized("Delete account"))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
             } else {
-                Button(NowayLocalized("Back to welcome")) { dismiss(); onSignOut() }
-                    .buttonStyle(.glass)
+                Button {
+                    dismiss(); onSignOut()
+                } label: {
+                    Text(NowayLocalized("Back to welcome"))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.glass)
             }
             if accountError {
                 Text(NowayLocalized("Couldn’t complete the account change. Check your connection and sign in again if needed."))
@@ -417,6 +478,182 @@ struct AccountView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .contentShape(.rect)
+    }
+}
+
+/// The archived videos, opened from Preferences. Each row restores its clip
+/// to the gallery; archived clips are removed only with the account.
+struct ArchivedVideosSheet: View {
+    let store: NowayProcessingStore
+    @State private var samples: [NowayMemory] = []
+
+    private var archivedSamples: [NowayMemory] {
+        samples.filter { NowaySampleArchive.shared.entries[$0.stableKey] != nil }
+            .sorted {
+                (NowaySampleArchive.shared.entries[$0.stableKey] ?? .distantPast)
+                    > (NowaySampleArchive.shared.entries[$1.stableKey] ?? .distantPast)
+            }
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    /// The entry whose restore is running, so its row cannot be tapped twice.
+    @State private var restoringJobID: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(NowayLocalized("Archived videos are hidden from your gallery. They are deleted only when you delete your account."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                    VStack(spacing: 0) {
+                        if store.trash.isEmpty && archivedSamples.isEmpty {
+                            HStack(spacing: 12) {
+                                Image(systemName: "archivebox")
+                                    .foregroundStyle(.secondary)
+                                Text(NowayLocalized("No archived videos."))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .accessibilityElement(children: .combine)
+                        } else {
+                            ForEach(Array(store.trash.enumerated()), id: \.element.id) { index, entry in
+                                if index > 0 { Divider() }
+                                row(entry)
+                            }
+                            ForEach(Array(archivedSamples.enumerated()), id: \.element.stableKey) { index, memory in
+                                if index > 0 || !store.trash.isEmpty { Divider() }
+                                sampleRow(memory)
+                            }
+                        }
+                        if store.isLoadingTrash && store.trash.isEmpty {
+                            Divider()
+                            ProgressView()
+                                .controlSize(.small)
+                                .padding(.vertical, 12)
+                        }
+                    }
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+                    if let error = store.error {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
+            .scrollIndicators(.hidden)
+            .navigationTitle(NowayLocalized("Archived videos"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel(NowayLocalized("Close"))
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        .tint(.gray)
+        .task {
+            samples = await NowayMemory.bundledLibrary.value
+            await store.refreshTrash()
+        }
+    }
+
+    private func sampleRow(_ memory: NowayMemory) -> some View {
+        let title = memory.city.isEmpty ? memory.title : memory.city
+        return Button {
+            NowaySampleArchive.shared.restore(memory.stableKey)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "archivebox")
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    if let date = NowaySampleArchive.shared.entries[memory.stableKey] {
+                        Text(archivedCaption(date))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(NowayLocalized("Restore"))
+                    .font(.footnote.weight(.semibold))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(format: NowayLocalized("Restore %@"), title))
+        .accessibilityIdentifier("settings.archive.restore")
+    }
+
+    private func row(_ entry: NowayTrashEntryDTO) -> some View {
+        let title = title(entry)
+        return Button {
+            guard restoringJobID == nil else { return }
+            restoringJobID = entry.job.id
+            Task { @MainActor in
+                defer { restoringJobID = nil }
+                _ = await store.restore(jobID: entry.job.id)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "archivebox")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    Text(archivedCaption(entry.deletedAt))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if restoringJobID == entry.job.id {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(NowayLocalized("Restore"))
+                        .font(.footnote.weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(restoringJobID != nil)
+        .accessibilityLabel(String(format: NowayLocalized("Restore %@"), title))
+        .accessibilityIdentifier("settings.archive.restore")
+    }
+
+    private func title(_ entry: NowayTrashEntryDTO) -> String {
+        if let city = entry.scene?.city, !city.isEmpty { return city }
+        if let date = entry.scene?.capturedAt {
+            return date.formatted(date: .abbreviated, time: .omitted)
+        }
+        return NowayLocalized("Archived video")
+    }
+
+    private func archivedCaption(_ date: Date) -> String {
+        String(format: NowayLocalized("Archived %@"), date.formatted(date: .abbreviated, time: .omitted))
     }
 }
 #endif

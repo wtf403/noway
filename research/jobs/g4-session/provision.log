@@ -1,0 +1,32 @@
+Account 1: requesting G4
+Account 1: accelerator rejected
+Account 2: requesting G4
+Account 2: ConnectionError
+Account 3: requesting G4
+Account 3: ConnectionError
+Account 4: requesting G4
+Account 4: accelerator rejected
+Account 5: requesting G4
+Account 5: ConnectionError
+Account 6: requesting G4
+Account 6: accelerator rejected
+Account 7: requesting G4
+Account 7: accelerator rejected
+Account 8: requesting G4
+Account 8: accelerator rejected
+Account 9: requesting G4
+Account 9: accelerator rejected
+Account 10: occupied, skipped
+Account 11: requesting G4
+Account 11: accelerator rejected
+Account 12: requesting G4
+Account 12: ConnectionError
+Account 13: requesting G4
+Account 13: accelerator rejected
+Account 14: requesting G4
+Account 14: ConnectionError
+Account 15: requesting G4
+Account 15: accelerator rejected
+Account 16: requesting G4
+Account 16: accelerator rejected
+No available account provisioned G4

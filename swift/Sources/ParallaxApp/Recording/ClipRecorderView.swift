@@ -14,19 +14,29 @@ struct ClipRecorderView: View {
     /// Called with the saved clip's location once it is in the library.
     private var onSaved: (URL) -> Void
     private let destination: @MainActor () throws -> URL
+    private let onboarding: NowayOnboardingStore?
+    // Pin the source for this presentation. Saving advances onboarding before
+    // the cover dismisses; a parent redraw must not switch to the real camera.
+    @State private var panoramaMode: Bool
 
     @StateObject private var model: ClipRecorderModel
+    @StateObject private var panoramaRecorder = NowayPanoramaRecorder()
+    @State private var sceneCache = NowayOnboardingSceneCache.shared
+    @State private var sceneError: String?
+    @State private var sceneGeneration = 0
     @Environment(\.dismiss) private var dismiss
     @AppStorage(NowayPreferences.Key.haptics) private var hapticsEnabled = true
     @State private var savedURL: URL?
     @State private var saveFailed = false
     @State private var confirmDiscard = false
 
-    init(warmedModel: ClipRecorderModel? = nil, destination: @escaping @MainActor () throws -> URL,
+    init(warmedModel: ClipRecorderModel? = nil, onboarding: NowayOnboardingStore? = nil, destination: @escaping @MainActor () throws -> URL,
          onSaved: @escaping (URL) -> Void) {
         // A model the gallery prewarmed keeps its already running session, so
         // the preview is live on arrival instead of starting the camera cold.
         _model = StateObject(wrappedValue: warmedModel ?? ClipRecorderModel())
+        self.onboarding = onboarding
+        _panoramaMode = State(initialValue: onboarding?.usesPanorama == true)
         self.destination = destination
         self.onSaved = onSaved
     }
@@ -35,7 +45,14 @@ struct ClipRecorderView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            if model.access.canCapture {
+            if panoramaMode {
+                if case .reviewing = phase {
+                    content
+                } else {
+                    panoramaPreview
+                    content
+                }
+            } else if model.access.canCapture {
                 CameraPreview(session: model.session)
                     .ignoresSafeArea()
                 content
@@ -58,14 +75,26 @@ struct ClipRecorderView: View {
                 }
             }
         }
-        .task { await model.start() }
+        .guidedStep(panoramaMode ? .camera : nil,
+                    target: isReviewing ? .save : (canRecord && phase == .idle ? .shutter : nil),
+                    hint: isReviewing ? "Save your take" : isRecording ? "Release to finish" :
+                        phase == .finishing || !canRecord ? "" : "Hold to record")
+        .task {
+            if panoramaMode {
+                model.stop()
+                await sceneCache.prepare()
+            } else {
+                await model.start()
+            }
+        }
         .onDisappear {
             model.discardUnsavedClip()
             model.stop()
+            panoramaRecorder.stop()
         }
         .statusBarHidden()
         .interactiveDismissDisabled(hasUnsavedClip)
-        .sensoryFeedback(.start, trigger: model.isRecording) { _, isRecording in
+        .sensoryFeedback(.start, trigger: isRecording) { _, isRecording in
             hapticsEnabled && isRecording
         }
         .sensoryFeedback(.success, trigger: savedURL) { _, url in
@@ -89,6 +118,51 @@ struct ClipRecorderView: View {
         }
     }
 
+    private var phase: ClipRecorderModel.Phase { panoramaMode ? panoramaRecorder.phase : model.phase }
+    private var isRecording: Bool { panoramaMode ? panoramaRecorder.isRecording : model.isRecording }
+    private var recordingProgress: Double { panoramaMode ? panoramaRecorder.progress : model.progress }
+    private var minimumProgress: Double { panoramaMode ? panoramaRecorder.minimumProgress : model.minimumProgress }
+    private var isReviewing: Bool { if case .reviewing = phase { true } else { false } }
+    private var canRecord: Bool {
+        panoramaMode ? panoramaRecorder.isReady && onboarding?.step == .capture : model.setup == .ready
+    }
+    private func beginRecording() {
+        if panoramaMode { panoramaRecorder.beginRecording() } else { model.beginRecording() }
+    }
+    private func endRecording() {
+        if panoramaMode { panoramaRecorder.endRecording() } else { model.endRecording() }
+    }
+    private func retake() {
+        if panoramaMode { panoramaRecorder.retake() } else { model.retake() }
+    }
+
+    private var panoramaPreview: some View {
+        ZStack {
+            if let url = sceneCache.videoURL, sceneError == nil {
+                NowayOnboardingSceneView(videoURL: url, recorder: panoramaRecorder, onReady: {
+                    onboarding?.scenePresented()
+                }, onFailure: { message in sceneError = message })
+                .id(sceneGeneration)
+                .ignoresSafeArea()
+            } else if sceneError != nil {
+                VStack(spacing: 12) {
+                    Text(NowayLocalized("The example could not be opened. Try again."))
+                    Button(NowayLocalized("Try again")) {
+                        Task {
+                            await sceneCache.retry()
+                            sceneError = nil
+                            sceneGeneration += 1
+                        }
+                    }
+                    .buttonStyle(.glass)
+                }
+            } else {
+                NowayOnboardingDownload(cache: sceneCache)
+                    .padding(24)
+            }
+        }
+    }
+
     /// Anything left on screen can be lost: a take in review, or a recording
     /// still in progress (closing abandons it). Both ask before going away.
     private func close() {
@@ -100,13 +174,14 @@ struct ClipRecorderView: View {
     }
 
     private var hasUnsavedClip: Bool {
-        switch model.phase {
+        switch phase {
         case .reviewing, .recording, .finishing: true
         case .idle: false
         }
     }
 
     private var showsStandaloneClose: Bool {
+        guard !panoramaMode else { return false }
         guard model.access.canCapture else { return true }
         return false
     }
@@ -126,9 +201,9 @@ struct ClipRecorderView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch model.phase {
+        switch phase {
         case .reviewing(let url):
-            ClipReview(url: url, onRetake: model.retake, onSave: save)
+            ClipReview(url: url, onRetake: retake, onSave: save)
         case .idle, .recording, .finishing:
             captureControls
         }
@@ -138,9 +213,9 @@ struct ClipRecorderView: View {
         VStack {
             Spacer(minLength: 0)
 
-            if model.setup == .noCamera {
+            if !panoramaMode && model.setup == .noCamera {
                 noCameraBanner
-            } else if !model.isRecording, let error = model.lastError {
+            } else if !isRecording, let error = panoramaMode ? panoramaRecorder.lastError : model.lastError {
                 Text(error)
                     .font(.footnote)
                     .padding(.horizontal, 14)
@@ -155,11 +230,11 @@ struct ClipRecorderView: View {
             }
             .padding(.bottom, 4)
 
-            if !model.isRecording, model.phase != .finishing {
+            if !isRecording, phase != .finishing {
                 Text(NowayLocalized("Hold for 5 sec"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white.opacity(0.8))
-            } else if model.isRecording {
+            } else if isRecording {
                 Text(NowayLocalized("Release to finish"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.white.opacity(0.8))
@@ -198,8 +273,8 @@ struct ClipRecorderView: View {
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
-        .disabled(model.isRecording || model.phase == .finishing)
-        .opacity(model.isRecording || model.phase == .finishing ? 0.35 : 1)
+        .disabled(isRecording || phase == .finishing)
+        .opacity(isRecording || phase == .finishing ? 0.35 : 1)
         .accessibilityLabel(NowayLocalized("Close camera"))
     }
 
@@ -231,19 +306,19 @@ struct ClipRecorderView: View {
                 .fill(.white.opacity(0.8))
                 .frame(width: 3, height: 8)
                 .offset(y: -34)
-                .rotationEffect(.degrees(360 * model.minimumProgress))
+                .rotationEffect(.degrees(360 * minimumProgress))
                 .accessibilityHidden(true)
 
-            if model.isRecording || model.phase == .finishing {
+            if isRecording || phase == .finishing {
                 // Leave a small gap on both sides of the notch so the arc never
                 // touches it: it starts just past it and stops just short of it.
                 let gap = 0.02
                 Circle()
-                    .trim(from: gap, to: max(gap, model.progress - gap))
+                    .trim(from: gap, to: max(gap, recordingProgress - gap))
                     .stroke(.white, style: StrokeStyle(lineWidth: 6, lineCap: .butt))
-                    .rotationEffect(.degrees(-90 + 360 * model.minimumProgress))
+                    .rotationEffect(.degrees(-90 + 360 * minimumProgress))
                     .frame(width: 65, height: 65)
-                    .animation(.linear(duration: 0.05), value: model.progress)
+                    .animation(.linear(duration: 0.05), value: recordingProgress)
 
                 Circle()
                     .fill(.red)
@@ -260,33 +335,37 @@ struct ClipRecorderView: View {
         .glassEffect(.regular, in: .circle)
         .onLongPressGesture(minimumDuration: 0, maximumDistance: 80) {
         } onPressingChanged: { pressing in
-            guard model.setup == .ready else { return }
+            guard canRecord else { return }
             if pressing {
-                model.beginRecording()
+                beginRecording()
             } else {
-                model.endRecording()
+                endRecording()
             }
         }
-        .opacity(model.setup == .ready ? 1 : 0.4)
+        .opacity(canRecord ? 1 : 0.4)
+        .guideTarget(.shutter)
         .accessibilityIdentifier("camera.record")
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(NowayLocalized(recordAccessibilityLabel))
         .accessibilityAction {
-            model.toggleRecording()
+            guard canRecord else { return }
+            if panoramaMode { panoramaRecorder.toggleRecording() } else { model.toggleRecording() }
         }
-        .accessibilityValue(model.isRecording ? Text(model.progress, format: .percent.precision(.fractionLength(0))) : Text(""))
+        .accessibilityValue(isRecording ? Text(recordingProgress, format: .percent.precision(.fractionLength(0))) : Text(""))
     }
 
     private var recordAccessibilityLabel: String {
-        if model.phase == .finishing { return "Stop recording" }
-        if model.isRecording { return "Release to finish" }
+        if phase == .finishing { return "Stop recording" }
+        if isRecording { return "Release to finish" }
         return "Hold for 5 sec"
     }
 
     private func save() {
         do {
-            savedURL = try model.saveReviewedClip(into: destination())
+            savedURL = try panoramaMode
+                ? panoramaRecorder.saveReviewedClip(into: destination())
+                : model.saveReviewedClip(into: destination())
         } catch {
             saveFailed = true
         }
@@ -389,6 +468,7 @@ private struct ClipReview: View {
                     .buttonBorderShape(.circle)
                     .tint(.blue)
                     .accessibilityLabel(NowayLocalized("Save clip"))
+                    .guideTarget(.save)
 
                     Button {
                         player.pause()

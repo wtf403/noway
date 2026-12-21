@@ -22,6 +22,16 @@ public enum GlobeGestureAnchor {
             y: 1-2*(p.y-bounds.minY)/bounds.height, camera: camera, aspect: bounds.width/bounds.height)
     }
 
+    /// A tap only focuses a place once the camera is close to the surface.
+    /// On the whole-globe view a tap reads as scrolling the world under the
+    /// finger, so it is left to dragging and pinching instead.
+    public static let maximumTapDistance = 1.8
+
+    public static func tapSurface(at p: CGPoint, in bounds: CGRect, camera: GlobeFraming) -> GlobePoint? {
+        guard camera.distance <= maximumTapDistance else { return nil }
+        return surface(at: p, in: bounds, camera: camera)
+    }
+
     /// Sample local geographic scale at the actual anchor, not at screen center.
     /// The geometric mean of the two axes is stable across aspect ratios.
     public static func metersPerPoint(at p: CGPoint, in bounds: CGRect,
@@ -115,6 +125,27 @@ public enum GlobeGestureAnchor {
     public static func camera(holding target: GlobePoint, at p: CGPoint, in bounds: CGRect,
                               distance: Double, previous: GlobeFraming) -> GlobeFraming? {
         cameras(holding:target,at:p,in:bounds,distance:distance,previous:previous).first
+    }
+
+    /// One pinch update can never swing the globe more than this, in degrees.
+    /// Holding a point near the limb or a pole under the fingers needs a huge
+    /// rotation for a small distance change, so an aggressive pinch would
+    /// otherwise teleport the world between frames.
+    public static let maximumPinchStepDegrees = 2.5
+
+    /// The anchored camera, rate-limited toward the exact one. Stability wins
+    /// over a perfect anchor: the point may drift a little under the fingers
+    /// rather than the globe jumping.
+    public static func pinchCamera(holding target: GlobePoint, at p: CGPoint, in bounds: CGRect,
+                                   distance: Double, previous: GlobeFraming) -> GlobeFraming {
+        guard let exact = camera(holding:target,at:p,in:bounds,distance:distance,previous:previous)
+        else { return GlobeFraming(latitude:previous.latitude,longitude:previous.longitude,distance:distance) }
+        let from = GlobePoint(latitude:previous.latitude,longitude:previous.longitude)
+        let to = GlobePoint(latitude:exact.latitude,longitude:exact.longitude)
+        let swing = GlobeFramingCalculator.angularDistance(from,to) * 180 / .pi
+        guard swing > maximumPinchStepDegrees else { return exact }
+        let limited = flight(from:from,to:to,progress:maximumPinchStepDegrees/swing)
+        return GlobeFraming(latitude:limited.latitude,longitude:limited.longitude,distance:distance)
     }
 
     private static func cameras(holding target: GlobePoint, at p: CGPoint, in bounds: CGRect,

@@ -27,7 +27,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from .config import Settings
-from .admin_colab_status import job_snapshot, pool_snapshot
+from .admin_accounts import account_snapshot
 
 
 class AdminAuth(AuthenticationBackend):
@@ -66,14 +66,12 @@ class ColabRunnerView(BaseView):
     async def runners(self, request: Request) -> Response:
         settings: Settings = self._admin_ref.app.state.settings  # type: ignore[attr-defined]
         now = time.time()
-        pool = await run_in_threadpool(pool_snapshot, settings.state_dir / "colab-status-v1.json", now)
-        jobs = await run_in_threadpool(job_snapshot, settings.db_path, settings.admin_token, now)
+        pool = await run_in_threadpool(account_snapshot, settings.state_dir / "colab-accounts-v1.json", now)
         page = await self.templates.TemplateResponse(
             request,
             "colab_runners.html",
             {
                 "pool": pool,
-                "jobs": jobs,
                 "title": "Colab runners",
             },
         )
@@ -154,6 +152,7 @@ def install_admin(app: FastAPI, settings: Settings) -> Admin:
         engine=engine,
         title="Noway admin",
         templates_dir=str(Path(__file__).resolve().parent / "admin_templates"),
+        static_files_kwargs={"directory": Path(__file__).resolve().parent / "admin_static"},
         authentication_backend=AdminAuth(settings.admin_token),
     )
     admin.app.state.settings = settings

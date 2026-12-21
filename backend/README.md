@@ -62,6 +62,9 @@ The ZIP is an internal handoff; the app still downloads ordinary manifest/media 
 | POST | `/v1/jobs` | Multipart upload, returns a job |
 | GET | `/v1/jobs/{id}` | Job status, progress, scene, error |
 | POST | `/v1/jobs/{id}/cancel` | Cancel a queued/processing job (idempotent) |
+| DELETE | `/v1/jobs/{id}?owner=` | Remove the owner's clip to the trash (idempotent) |
+| GET | `/v1/me/trash?owner=` | The owner's removed clips and their restore deadlines |
+| POST | `/v1/jobs/{id}/restore?owner=` | Restore a removed clip (idempotent) |
 | GET/HEAD | `/media/{format}/{sample}/{file}` | Sample media with Range support |
 | GET | `/` | Landing page from `www/` |
 | GET | `/{code}` | Open Graph page for a share, or JSON with `Accept: application/json` |
@@ -165,6 +168,25 @@ Jobs and upload metadata are stored in SQLite (`state/noway.sqlite3`) and
 survive restarts; processing resumes after startup. Finished jobs and their
 uploads are pruned after `NOWAY_JOB_RETENTION_DAYS`.
 
+## Archiving clips
+
+The app archives a clip from its gallery with `DELETE /v1/jobs/{id}?owner=`.
+`owner` must be the uploader (the same handle `/v1/me/scenes` groups by), so an
+archive only ever affects the caller's own clip. An archived clip is hidden at
+once from every listing, job lookup, share page and the worker queue; a running
+job is stopped like a cancel. Its upload, result files and shares are kept, so
+`POST /v1/jobs/{id}/restore?owner=` puts it back unchanged (a live share link
+works again too). `GET /v1/me/trash?owner=` lists what is archived, for the
+app's "Archived videos" settings sheet.
+
+An archive does not expire. It stays until its account is deleted, which
+removes the account's archived clips with it; the app only offers permanent
+deletion through account removal. The wire fields keep their old names
+(`deleted_at`, `restore_deadline`, `days_left`): an archive reports a
+far-future deadline so installed builds that still show a countdown keep
+decoding it. `NOWAY_TRASH_RETENTION_DAYS` is legacy and only bounds the purge of
+archives written by older backends that carried a real 30-day deadline.
+
 | Variable | Default |
 | --- | --- |
 | `NOWAY_STATE_DIR` | `backend/state` |
@@ -182,6 +204,7 @@ uploads are pruned after `NOWAY_JOB_RETENTION_DAYS`.
 | `NOWAY_MAX_RESULT_FILES` | `10000` |
 | `NOWAY_CORS_ORIGINS` | `http://127.0.0.1:8766,http://localhost:8766` |
 | `NOWAY_JOB_RETENTION_DAYS` | `7` (`0` disables pruning) |
+| `NOWAY_TRASH_RETENTION_DAYS` | `30` (legacy; an archive no longer expires) |
 | `NOWAY_MAX_JOBS` | `200` active jobs |
 | `NOWAY_SHARE_BASE_URL` | `https://noway.video` |
 | `NOWAY_WEB_ROOT` | `../www` (landing and share templates) |
@@ -275,3 +298,23 @@ eligible. Workers should explicitly advertise implemented profiles, for example
 `{"worker_id":"vda-one-shot","formats":["depth-video-v1"],"pipelines":["vda-depth-v1"]}`.
 Claim response, job response and server receipt include `pipeline` and
 `research_only`; `/v1/meta.pipelines` lists IDs, format, default and research scope.
+
+### Admin account inventory
+
+The authenticated Colab runners page shows account emails, assigned tiers, and
+recorded session counts. Collect the server inventory separately from HTTP:
+
+```bash
+.venv/bin/python colab/import_accounts.py --host us2 \
+  --output state/colab-accounts-v1.json --watch 60
+```
+
+The importer lists credential filenames in `/opt/colab-proxy/config/tokens`
+without opening them, and reads only account IDs from the session registry.
+Types come from `~/.config/colab/tiers.json` (override with `--tiers`), matching
+the RouterPlus dashboard's manually assigned labels. They are not a freshly
+verified Google subscription. Session counts describe the saved server registry,
+not GPU utilization or NoWay processing capacity. Failed imports retain the
+last snapshot; after three minutes the page hides current occupancy and marks
+the data stale. The snapshot contains emails, uses mode 0600, and belongs in the
+ignored state directory. Keep the collector running alongside the local preview.

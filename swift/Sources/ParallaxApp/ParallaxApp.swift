@@ -51,6 +51,11 @@ struct ParallaxApp: App {
                 NowayNavigationRequest.shared.handle(url)
             }
             .task { setPlaybackAudioSessionPhase(.active) }
+            .task {
+                if NowayOnboardingStore.shared.isActive {
+                    await NowayOnboardingSceneCache.shared.prepare()
+                }
+            }
             .task(id: NowayAppleAccount.shared.privateResultBinding?.epoch) {
                 await NowayRemotePush.shared.refresh()
             }

@@ -83,6 +83,33 @@ struct NowayJobsResponse: Codable, Sendable {
     let jobs: [NowayJobDTO]
 }
 
+/// One archived clip from `GET /v1/me/trash?owner=`. The job keeps the scene it
+/// had. An archive does not expire: it is removed only with its account, so
+/// `restoreDeadline`/`daysLeft` are legacy fields and are not shown.
+struct NowayTrashEntryDTO: Codable, Sendable, Identifiable {
+    let job: NowayJobDTO
+    /// When it was archived (the field keeps the old trash name).
+    let deletedAt: Date
+    /// Legacy: an archive reports a far-future moment.
+    let restoreDeadline: Date
+    /// Legacy: whole days until `restoreDeadline`.
+    let daysLeft: Int
+
+    var id: String { job.id }
+    var scene: NowaySceneDTO? { job.scene }
+
+    enum CodingKeys: String, CodingKey {
+        case job
+        case deletedAt = "deleted_at"
+        case restoreDeadline = "restore_deadline"
+        case daysLeft = "days_left"
+    }
+}
+
+struct NowayTrashResponse: Codable, Sendable {
+    let entries: [NowayTrashEntryDTO]
+}
+
 enum NowayAPIError: Error, Equatable, Sendable {
     case invalidBaseURL(String)
     case invalidResponse

@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from fastapi import Request
 
-from .models import Job, Profile, ProfileAvailability, Scene, Share
+from .models import Job, Profile, ProfileAvailability, Scene, Share, TrashEntry
 
 CONTRACT_HEADER = "X-Noway-Contract-Version"
 
@@ -161,6 +161,28 @@ def availability_payload(
 def scenes_payload(scenes: list[Scene], contract: Contract) -> dict[str, Any]:
     data: dict[str, Any] = {
         "scenes": [scene_payload(scene, contract) for scene in scenes]
+    }
+    return _stamp(data, contract)
+
+
+def trash_entry_payload(entry: TrashEntry, contract: Contract) -> dict[str, Any]:
+    data = entry.model_dump(exclude={"job"})
+    data["job"] = job_payload(entry.job, contract)
+    return _stamp(data, contract)
+
+
+def trash_payload(
+    entries: list[tuple[Job, str, str, int]], contract: Contract
+) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "entries": [
+            trash_entry_payload(
+                TrashEntry(job=job, deleted_at=deleted_at,
+                           restore_deadline=deadline, days_left=days_left),
+                contract,
+            )
+            for job, deleted_at, deadline, days_left in entries
+        ]
     }
     return _stamp(data, contract)
 

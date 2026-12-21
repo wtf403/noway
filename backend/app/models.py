@@ -20,7 +20,7 @@ class Scene(BaseModel):
     first_frame_description: Optional[str] = None
     captured_at: str
     is_mock: bool = True
-    format: Literal["splat-video-v1", "depth-video-v1"]
+    format: Literal["splat-video-v1", "depth-video-v1", "mp4-v1"]
     manifest_url: str
     source_url: str
     cover_url: Optional[str] = None
@@ -31,6 +31,24 @@ class Scene(BaseModel):
 
 class ScenesResponse(BaseModel):
     scenes: List[Scene]
+
+
+class TrashEntry(BaseModel):
+    #: The archived job; its scene is still the one that was shown.
+    job: Job
+    #: ISO8601 UTC moment the clip was archived. The name is kept from the
+    #: old trash contract so installed app builds keep decoding it.
+    deleted_at: str
+    #: Kept for the same wire compatibility. A current archive reports a
+    #: far-future moment: it is removed only with its account.
+    restore_deadline: str
+    #: Whole days until `restore_deadline`; for a current archive it is
+    #: simply very large and carries no meaning.
+    days_left: int
+
+
+class TrashResponse(BaseModel):
+    entries: List[TrashEntry]
 
 
 class FeedResponse(BaseModel):

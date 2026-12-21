@@ -9,7 +9,7 @@ from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from .config import SUPPORTED_FORMATS
+from .config import MP4_FORMAT, MP4_PASSTHROUGH
 from .contract import (
     availability_payload,
     contract_of,
@@ -21,6 +21,7 @@ from .contract import (
     scene_payload,
     scenes_payload,
     share_payload,
+    trash_payload,
 )
 from .media import file_response, resolve_file
 from .models import (
@@ -47,7 +48,7 @@ def meta(request: Request) -> Response:
         "mode": settings.processing_mode,
         "mock": settings.processing_mode == "mock",
         "demo": settings.demo_seconds > 0,
-        "formats": list(SUPPORTED_FORMATS),
+        "formats": list(settings.enabled_formats),
         "pipelines": [{"id": p, "format": fmt, "research_only": p == "sharp-splat-v1", "default": DEFAULT_PIPELINE[fmt] == p} for fmt, profiles in PIPELINES.items() for p in profiles],
         "max_upload_bytes": settings.max_upload_bytes,
         "server_time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -57,6 +58,11 @@ def meta(request: Request) -> Response:
                  if settings.demo_seconds > 0
                  else "External worker required; queued jobs never simulate completion."),
     }
+    if settings.capture_pipeline == MP4_PASSTHROUGH:
+        # Advertised only when the deployment explicitly opts in, so the app
+        # keeps its historical default until a worker for it exists.
+        base.update(capture_format=MP4_FORMAT, capture_pipeline=MP4_PASSTHROUGH,
+                    capture_policy="Opt-in original MP4 passthrough. No spatial inference or automatic GPU allocation.")
     return JSONResponse(meta_payload(base, contract_of(request)))
 
 
@@ -170,10 +176,11 @@ def submit_job(
     format: str = Form("splat-video-v1"),
     pipeline: Optional[str] = Form(None),
 ) -> Response:
-    if format not in SUPPORTED_FORMATS:
+    if format not in request.app.state.settings.enabled_formats:
         raise HTTPException(
-            status_code=422, detail=f"format must be one of {', '.join(SUPPORTED_FORMATS)}"
+            status_code=422, detail=f"format must be one of {', '.join(request.app.state.settings.enabled_formats)}"
         )
+    principal = access_principal(request)
     try:
         job, created = request.app.state.service.submit(
             video=video.file,
@@ -185,6 +192,7 @@ def submit_job(
             format=format,
             owner=owner,
             pipeline=pipeline,
+            access_principal=principal,
         )
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
@@ -196,6 +204,19 @@ def submit_job(
     return JSONResponse(
         job_payload(job, contract_of(request)), status_code=201 if created else 200
     )
+
+
+def access_principal(request: Request) -> Optional[str]:
+    """The authenticated account of this request, if any.
+
+    Only a value set by trusted server-side auth on ``request.state`` counts.
+    Client-supplied headers or form fields are never consulted, so a caller
+    cannot claim to be signed in. The local checkout has no auth middleware;
+    a deployment that enables private formats installs one that sets
+    ``request.state.principal`` after verifying its session.
+    """
+    principal = getattr(request.state, "principal", None)
+    return principal if isinstance(principal, str) and principal else None
 
 
 @router.get("/v1/jobs/{job_id}")
@@ -234,6 +255,46 @@ def list_jobs(
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return JSONResponse(jobs_payload(jobs, contract_of(request)))
+
+
+# -- archiving clips -----------------------------------------------------
+# The app archives a clip from its gallery; it is hidden everywhere at once
+# and stays restorable from the app's settings until its account is deleted.
+# `owner` must be the uploader, exactly as with /v1/me/scenes and /v1/jobs.
+
+
+@router.delete("/v1/jobs/{job_id}", status_code=204)
+def remove_job(request: Request, job_id: str, owner: str) -> Response:
+    """Archive one of this owner's clips (idempotent)."""
+    try:
+        request.app.state.service.remove(job_id, owner)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Job not found") from None
+    except UploadError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return Response(status_code=204)
+
+
+@router.get("/v1/me/trash")
+def my_trash(request: Request, owner: str) -> Response:
+    """This owner's archived clips with their archive metadata."""
+    try:
+        entries = request.app.state.service.trash(owner)
+    except UploadError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return JSONResponse(trash_payload(entries, contract_of(request)))
+
+
+@router.post("/v1/jobs/{job_id}/restore")
+def restore_job(request: Request, job_id: str, owner: str) -> Response:
+    """Bring an archived clip back (idempotent)."""
+    try:
+        job = request.app.state.service.restore(job_id, owner)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Job not found") from None
+    except UploadError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return JSONResponse(job_payload(job, contract_of(request)))
 
 
 @router.api_route("/media/{format}/{sample_id}/{filename}", methods=["GET", "HEAD"])

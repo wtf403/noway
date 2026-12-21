@@ -467,7 +467,7 @@ final class GlobeInteractionView: GlobeMetalView, UIGestureRecognizerDelegate {
         guard gesture.state == .ended, let renderer else { return }
         let camera = GlobeFraming(latitude: Double(renderer.latitude),longitude: Double(renderer.longitude),
                                   distance: Double(renderer.distance))
-        if let focus = GlobeGestureAnchor.surface(at: gesture.location(in: self),in: bounds,camera: camera) {
+        if let focus = GlobeGestureAnchor.tapSurface(at: gesture.location(in: self),in: bounds,camera: camera) {
             cancelFlight(updateBindings:true)
             onFocusPoint?(focus)
         }
@@ -521,8 +521,9 @@ final class GlobeInteractionView: GlobeMetalView, UIGestureRecognizerDelegate {
             let detailLimit = GlobeGestureAnchor.minimumAtlasDistance(height: bounds.height)
             let next = min(max(base / Double(gesture.scale), detailLimit), 8)
             var camera = GlobeFraming(latitude: Double(renderer.latitude), longitude: Double(renderer.longitude), distance: next)
-            if let pinchFocus, let anchored = GlobeGestureAnchor.camera(holding: pinchFocus,
-                at: p, in: bounds, distance: next, previous: camera) {
+            if let pinchFocus {
+                let anchored = GlobeGestureAnchor.pinchCamera(holding: pinchFocus,
+                    at: p, in: bounds, distance: next, previous: camera)
                 camera = anchored
                 renderer.latitude = Float(camera.latitude)
                 renderer.longitude = Float(camera.longitude)

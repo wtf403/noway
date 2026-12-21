@@ -1,17 +1,30 @@
 """CPU protocol checks; independent of live CUDA E2E evidence."""
 import argparse
 import base64
+from datetime import datetime, timedelta, timezone
 import io
 from pathlib import Path
 import tarfile
 import tempfile
+import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import cli_worker
 
 
 class ControllerTests(unittest.TestCase):
+    def test_heartbeat_interval_derived_from_lease(self):
+        expiry = datetime.now(timezone.utc) + timedelta(seconds=900)
+        lease = dict(lease_expires_at=expiry.isoformat())
+        self.assertAlmostEqual(cli_worker.heartbeat_interval(lease), 120, delta=2)
+        short = dict(lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat())
+        self.assertAlmostEqual(cli_worker.heartbeat_interval(short), 10, delta=2)
+        self.assertEqual(cli_worker.heartbeat_interval(lease, override=7), 7)
+        for bad in (0, -1, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                cli_worker.heartbeat_interval(lease, override=bad)
+
     def test_archive_has_complete_minimal_converter(self):
         repo = Path(__file__).resolve().parents[2]
         payload = base64.b64decode(cli_worker.archive_source(repo))
@@ -38,12 +51,220 @@ class ControllerTests(unittest.TestCase):
             token.write_text('fixture')
             args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001', method='vda-small')
             response = Mock(status_code=204)
-            client = Mock(headers={})
+            client = MagicMock(headers={})
+            client.__enter__.return_value = client
             client.request.return_value = response
-            with patch('cli_worker.requests.Session', return_value=client), patch('cli_worker.remote_execute') as remote:
+            with patch('cli_worker.requests.Session', return_value=client), patch('cli_worker.archive_source', return_value=''), patch('cli_worker.remote_execute') as remote:
                 self.assertEqual(cli_worker.run_one(args), {'status': 'idle'})
                 remote.assert_not_called()
             self.assertEqual(client.request.call_args.kwargs['json']['pipelines'], ['vda-depth-v1'])
+
+    def test_unchanged_progress_still_sends_heartbeat(self):
+        """A silent worker loses its lease, so repeated heartbeats must hit the network."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            source = root / 'input.mp4'
+            source.write_bytes(b'fixture')
+            digest = cli_worker.hashlib.sha256(b'fixture').hexdigest()
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                method='vda-small', seconds=1, long_edge=480, gpu='T4', repo=Path(__file__).resolve().parents[2],
+                session='fixture', heartbeat_seconds=0.01, evidence=root / 'evidence')
+
+            claim = Mock(status_code=200)
+            claim.json.return_value = dict(job_id='job-1', lease_token='lease',
+                lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                source=dict(url='http://127.0.0.1:8001/source', size=7, sha256=digest))
+            download = Mock(status_code=200, content=b'fixture')
+            heartbeat = Mock(status_code=200)
+            heartbeat_calls = []
+
+            def request(method, url, **kwargs):
+                if url.endswith('/claim'):
+                    return claim
+                if url.endswith('/source'):
+                    return download
+                if url.endswith('/heartbeat'):
+                    heartbeat_calls.append(kwargs['json'])
+                    return heartbeat
+                return Mock(status_code=202, json=lambda: {})
+
+            client = MagicMock(headers={})
+            client.__enter__.return_value = client
+            client.request.side_effect = request
+            client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
+            released = threading.Event()
+
+            def fake_execute(session, script, directory, label, timeout=2100):
+                # Hold the job open with no progress change, as a long inference would.
+                released.wait(1)
+                released.wait(1)
+                return 'NOWAY_RESULT:' + cli_worker.json.dumps(dict(status='failed'))
+
+            with patch('cli_worker.requests.Session', return_value=client), \
+                    patch('cli_worker.archive_source', return_value=''), patch('cli_worker.remote_execute', side_effect=fake_execute):
+                with self.assertRaisesRegex(RuntimeError, 'Guest pipeline failed'):
+                    cli_worker.run_one(args)
+
+            progress_values = [call['progress'] for call in heartbeat_calls]
+            self.assertGreaterEqual(len(progress_values), 2)
+            self.assertEqual(progress_values[0], progress_values[1])
+
+    def test_rejected_heartbeat_prevents_result_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            digest = cli_worker.hashlib.sha256(b'fixture').hexdigest()
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                method='vda-small', seconds=1, long_edge=480, gpu='T4', repo=Path(__file__).resolve().parents[2],
+                session='fixture', heartbeat_seconds=0.01, evidence=root / 'evidence')
+            claim = Mock(status_code=200)
+            claim.json.return_value = dict(job_id='job-2', lease_token='lease',
+                lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                source=dict(url='http://127.0.0.1:8001/source', size=7, sha256=digest))
+            posted = []
+
+            def request(method, url, **kwargs):
+                if url.endswith('/claim'):
+                    return claim
+                if url.endswith('/source'):
+                    return Mock(status_code=200, content=b'fixture')
+                if url.endswith('/heartbeat'):
+                    return Mock(status_code=409)
+                posted.append(url)
+                return Mock(status_code=202, json=lambda: {})
+
+            client = MagicMock(headers={})
+            client.__enter__.return_value = client
+            client.request.side_effect = request
+            client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
+            bundle = root / 'bundle.zip'
+            bundle.write_bytes(b'zip')
+
+            def fake_execute(session, script, directory, label, timeout=2100):
+                if label == 'run':
+                    threading.Event().wait(0.3)
+                    return 'NOWAY_RESULT:' + cli_worker.json.dumps(
+                        dict(status='complete', remote_job=str(root), bundle_bytes=3))
+                (directory / 'bundle.zip').write_bytes(b'zip')
+                return 'NOWAY_BUNDLE:' + base64.b64encode(b'zip').decode()
+
+            with patch('cli_worker.requests.Session', return_value=client), \
+                    patch('cli_worker.archive_source', return_value=''), patch('cli_worker.remote_execute', side_effect=fake_execute):
+                with self.assertRaisesRegex(RuntimeError, 'Lease lost'):
+                    cli_worker.run_one(args)
+            # A lost lease must not publish a result or fight the 409 with /fail.
+            self.assertFalse(any(url.endswith('/result') for url in posted))
+            self.assertFalse(any(call.args[1].endswith('/fail') for call in client.request.call_args_list))
+
+    def test_mock_mp4_claims_exact_job_and_publishes_bundle(self):
+        """Mock remote: the selected job is claimed by id and its bundle is uploaded."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            digest = cli_worker.hashlib.sha256(b'fixture').hexdigest()
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                method='vda-small', seconds=1, long_edge=480, gpu='T4',
+                repo=Path(__file__).resolve().parents[2], session='fixture',
+                heartbeat_seconds=0.01, evidence=root / 'evidence', mock_mp4=True,
+                expected_job_id='job-3')
+            claim = Mock(status_code=200)
+            claim.json.return_value = dict(job_id='job-3', lease_token='lease',
+                lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                source=dict(url='http://127.0.0.1:8001/source', size=7, sha256=digest))
+            claim_bodies, result_calls = [], []
+
+            def request(method, url, **kwargs):
+                if url.endswith('/claim'):
+                    claim_bodies.append(kwargs['json'])
+                    return claim
+                if url.endswith('/source'):
+                    return Mock(status_code=200, content=b'fixture')
+                if url.endswith('/heartbeat'):
+                    return Mock(status_code=200)
+                if url.endswith('/result'):
+                    result_calls.append(kwargs)
+                    return Mock(status_code=200, json=lambda: dict(status='ready'))
+                raise AssertionError(url)
+
+            client = MagicMock(headers={})
+            client.request.side_effect = request
+            client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
+            client.__enter__.return_value = client
+            bundle = b'PK fixture'
+
+            def fake_execute(args_, script, directory, label, timeout=2100):
+                if label == 'run':
+                    return 'NOWAY_RESULT:' + cli_worker.json.dumps(
+                        dict(status='complete', remote_job=str(root), bundle_bytes=len(bundle)))
+                return 'NOWAY_BUNDLE:' + base64.b64encode(bundle).decode()
+
+            with patch('cli_worker.requests.Session', return_value=client), \
+                    patch('cli_worker.execute_remote', side_effect=fake_execute):
+                result = cli_worker.run_one(args)
+
+            self.assertEqual(result, dict(status='ready'))
+            self.assertEqual(claim_bodies[0]['job_id'], 'job-3')
+            self.assertEqual(claim_bodies[0]['formats'], ['mp4-v1'])
+            self.assertEqual(claim_bodies[0]['pipelines'], ['mp4-passthrough-v1'])
+            self.assertEqual(len(result_calls), 1)
+            self.assertEqual(result_calls[0]['data']['lease_token'], 'lease')
+
+    def test_official_proxy_executor_receives_guest_and_keeps_secrets_out(self):
+        """Mock the runtime proxy: the guest runs there, and only redacted data is saved."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            digest = cli_worker.hashlib.sha256(b'fixture').hexdigest()
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                method='vda-small', seconds=None, long_edge=480, gpu='T4', repo=root,
+                session=None, heartbeat_seconds=0.01, evidence=root / 'evidence', mock_mp4=True,
+                passthrough=True, expected_job_id='job-4', request_id='request-4',
+                account='fixture@example.test', colab_src=None)
+            claim = Mock(status_code=200)
+            claim.json.return_value = dict(job_id='job-4', lease_token='lease',
+                lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                source=dict(url='http://127.0.0.1:8001/source', size=7, sha256=digest))
+
+            def request(method, url, **kwargs):
+                if url.endswith('/claim'):
+                    return claim
+                if url.endswith('/source'):
+                    return Mock(status_code=200, content=b'fixture')
+                if url.endswith('/heartbeat'):
+                    return Mock(status_code=200)
+                return Mock(status_code=200, json=lambda: dict(status='ready'))
+
+            client = MagicMock(headers={})
+            client.request.side_effect = request
+            client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
+            client.__enter__.return_value = client
+            scripts = []
+
+            def fake_official(args_, script, directory, label):
+                scripts.append((label, script))
+                (directory / (label + '-runtime.json')).write_text('{"status": "official_runtime_bound"}')
+                if label == 'run':
+                    return 'NOWAY_RESULT:' + cli_worker.json.dumps(
+                        dict(status='complete', remote_job=str(root), bundle_bytes=3))
+                return 'NOWAY_BUNDLE:' + base64.b64encode(b'zip').decode()
+
+            with patch('cli_worker.requests.Session', return_value=client), \
+                    patch('cli_worker.official_runtime_execute', side_effect=fake_official):
+                result = cli_worker.run_one(args)
+
+            self.assertEqual(result, dict(status='ready'))
+            run_script = dict(scripts)['run']
+            self.assertIn('Mock MP4 guest', run_script)  # the mock guest is inlined
+            self.assertNotIn('vda-depth', run_script)
+            self.assertIn("'passthrough': True", run_script)
+            saved = ' '.join(p.read_text() for p in (root / 'evidence').rglob('*') if p.is_file())
+            self.assertNotIn('lease', saved)
+            self.assertNotIn('fixture@example.test', saved)
 
 
 if __name__ == '__main__':

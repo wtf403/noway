@@ -20,7 +20,11 @@ struct MemoryWidgetView: View {
                 emptyState
             }
         }
+        .widgetURL(sample.bundledCoverURL != nil ? memoryURL : cameraURL)
     }
+
+    /// The recorder, for the empty state: a tap anywhere on the tile.
+    private var cameraURL: URL? { URL(string: "noway://camera") }
 
     /// Shown until the extension ships a cover: the way sign, then an
     /// invitation to record the first memory. The whole tile opens the
@@ -32,7 +36,7 @@ struct MemoryWidgetView: View {
             NowayWaymark()
                 .frame(width: 40, height: 40)
 
-            Text("NoWay")
+            Text("Noway")
                 .font(.system(size: 15, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .padding(.top, 6)
@@ -42,23 +46,19 @@ struct MemoryWidgetView: View {
             HStack(spacing: 5) {
                 Image(systemName: "camera.fill")
                     .font(.system(size: 11, weight: .bold))
-                Text("Shoot your first scene")
+                Text("Open camera")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.white.opacity(0.16), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.5) }
         }
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .offset(y: -6)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("NoWay")
+        .accessibilityLabel("Noway")
         .accessibilityHint("Opens the camera to shoot your first scene")
-        .widgetURL(URL(string: "noway://camera"))
         .containerBackground(for: .widget) { Color.black }
     }
 
@@ -89,7 +89,6 @@ struct MemoryWidgetView: View {
         .containerBackground(for: .widget) {
             Color.black
         }
-        .widgetURL(memoryURL)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
         .accessibilityHint("Opens this memory")
@@ -137,7 +136,7 @@ struct MemoryWidgetView: View {
 private struct NowayWaymark: View {
     var body: some View {
         Group {
-            if let image = UIImage(named: "waymark-light") {
+            if let image = waymarkImage {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
@@ -147,6 +146,13 @@ private struct NowayWaymark: View {
                     .foregroundStyle(.white)
             }
         }
+    }
+
+    private var waymarkImage: UIImage? {
+        guard let url = Bundle.main.url(forResource: "waymark-light", withExtension: "png") else {
+            return UIImage(named: "waymark-light")
+        }
+        return UIImage(contentsOfFile: url.path)
     }
 }
 

@@ -5,7 +5,8 @@ from dataclasses import replace
 
 from fastapi.testclient import TestClient
 from app.main import create_app
-from app.admin_colab_status import ref
+from app.admin_colab_status import ref, job_snapshot, pool_snapshot
+from app.admin_accounts import account_snapshot
 
 ADMIN = "admin-test-secret-" + "y" * 32
 WORKER = "worker-test-secret-" + "x" * 32
@@ -54,12 +55,10 @@ def test_admin_lists_live_colab_runner(settings, monkeypatch):
         assert page.status_code == 200
         assert page.headers["cache-control"] == "no-store"
         body = page.text
-        assert ref(ADMIN, "worker", "colab-cli-bounded") in body
-        assert ref(ADMIN, "job", job_id) in body
+        assert "Colab accounts" in body
         assert "colab-cli-bounded" not in body
         assert job_id not in body
-        assert '>1</div><div class="pool-kicker">Live backend leases' in body
-        assert "No Colab CLI status feed connected" in body
+        assert "Account data unavailable" in body
         assert "token_hash" not in body
 
 
@@ -69,9 +68,10 @@ def test_admin_marks_expired_lease(settings, monkeypatch):
         with client.app.state.database.transaction() as con:
             con.execute("UPDATE worker_leases SET expires_at=? WHERE job_id=?", (time.time() - 60, job_id))
         _login(client)
-        body = client.get("/admin/colab-runners").text
-        assert ">Expired</span>" in body
-        assert '>0</div><div class="pool-kicker">Live backend leases' in body
+        snapshot = job_snapshot(settings.db_path, ADMIN, time.time())
+        row = next(row for row in snapshot["rows"] if row["job"] == ref(ADMIN, "job", job_id))
+        assert row["lease"] == "expired"
+        assert snapshot["live"] == 0
 
 
 def test_admin_exposes_every_table(settings, monkeypatch):
@@ -107,23 +107,20 @@ def test_colab_status_distinguishes_verified_zero_from_stale(settings, monkeypat
         snapshot.write_text(json.dumps(doc))
         _login(client)
 
-        body = client.get("/admin/colab-runners").text
-        assert labels["label"] in body and ">Verified</span>" in body
-        assert '>0</div><div class="pool-kicker">Active Colab VMs' in body
-        assert '>1</div><div class="pool-kicker">Live backend leases' in body
-        assert lease_token not in body and job_id not in body
+        pool = pool_snapshot(snapshot, time.time())
+        assert pool["accounts"][0]["label"] == labels["label"]
+        assert pool["active_vms"] == 0
 
         doc["observed_at"] -= 181
         snapshot.write_text(json.dumps(doc))
-        body = client.get("/admin/colab-runners").text
-        assert "CLI snapshot is stale" in body and labels["label"] not in body
-        assert '>1</div><div class="pool-kicker">Live backend leases' in body
+        pool = pool_snapshot(snapshot, time.time())
+        assert pool["state"] == "stale" and pool["accounts"] == []
 
         doc["observed_at"] = time.time()
         labels["label"] = "person@example.test"
         snapshot.write_text(json.dumps(doc))
-        body = client.get("/admin/colab-runners").text
-        assert "CLI telemetry unavailable" in body and labels["label"] not in body
+        pool = pool_snapshot(snapshot, time.time())
+        assert pool["state"] == "unavailable" and pool["accounts"] == []
 
 
 def test_colab_status_never_reports_legacy_estimate_as_inference(settings, monkeypatch):
@@ -133,5 +130,35 @@ def test_colab_status_never_reports_legacy_estimate_as_inference(settings, monke
             con.execute("UPDATE jobs SET status=?, progress=? WHERE id=?", ("processing", .75, job_id))
         _login(client)
         body = client.get("/admin/colab-runners").text
-        assert ref(ADMIN, "job", job_id) in body
+        assert job_id not in body
         assert "75%" not in body and "<progress" not in body
+
+
+def test_accounts_show_real_identity_and_assigned_tier(settings, monkeypatch):
+    snapshot = settings.state_dir / "colab-accounts-v1.json"
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_text(json.dumps({"version": 1, "observed_at": time.time(), "accounts": [
+        {"email": "free@example.test", "tier": "free", "sessions": 0},
+        {"email": "pro@example.test", "tier": "pro", "sessions": 2, "token": "never-render-this"}]}))
+    with TestClient(_app(settings, monkeypatch)) as client:
+        assert client.get("/admin/colab-runners", follow_redirects=False).status_code == 302
+        _login(client)
+        body = client.get("/admin/colab-runners").text
+        assert "pro@example.test" in body and "free@example.test" in body
+        assert body.index("pro@example.test") < body.index("free@example.test")
+        assert "tier-pro" in body and "<strong>2</strong>" in body
+        assert "never-render-this" not in body
+        assert "Backend jobs" not in body and "Verified accounts" not in body
+
+
+def test_account_snapshot_retains_identity_but_marks_stale_counts(settings):
+    snapshot = settings.state_dir / "accounts.json"
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    doc = {"version": 1, "observed_at": time.time() - 181, "accounts": [
+        {"email": "person@example.test", "tier": "pro", "sessions": 1}]}
+    snapshot.write_text(json.dumps(doc))
+    pool = account_snapshot(snapshot, time.time())
+    assert pool["state"] == "stale" and pool["accounts"][0]["email"] == "person@example.test"
+    doc["accounts"][0]["sessions"] = -1
+    snapshot.write_text(json.dumps(doc))
+    assert account_snapshot(snapshot, time.time())["state"] == "unavailable"
