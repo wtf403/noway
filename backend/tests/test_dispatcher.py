@@ -165,6 +165,18 @@ def test_expired_lease_fails_at_attempt_limit(settings):
     assert row["status"] == "failed" and row["error"]
 
 
+def test_initialize_drops_leases_of_non_processing_jobs(settings):
+    """Leases left on finished or re-queued jobs are removed at startup."""
+    job_id = _queue_job(settings)
+    db = _db(settings)
+    with db.transaction() as con:
+        con.execute("INSERT INTO worker_leases(job_id,token_hash,worker_id,expires_at,attempt) VALUES(?,?,?,?,1)",
+                    (job_id, "h", "w", time.time() + 600))
+    db.initialize()
+    with db.read() as con:
+        assert con.execute("SELECT COUNT(*) FROM worker_leases").fetchone()[0] == 0
+
+
 def test_launch_failure_is_recorded(settings):
     job_id = _queue_job(settings)
     db = _db(settings)
@@ -249,3 +261,40 @@ def test_auto_admission_marks_only_new_jobs(settings):
     with db.read() as con:
         rows = dict(con.execute("SELECT id, dispatch_requested FROM jobs").fetchall())
     assert rows[old] == 0 and rows[new] == 1
+
+
+def test_timeout_terminates_worker_and_records_exit(settings, tmp_path):
+    job_id = _queue_job(settings, mark=True, attempts=1)  # second attempt is the last
+    script = tmp_path / "sleeper.py"
+    script.write_text("import time\ntime.sleep(300)\n")
+    capability = Capability(format="depth-video-v1", pipeline="vda-depth-v1",
+                            command=(sys.executable, str(script)))
+    controller = Controller(_db(settings), Policy(launch_spacing=0, max_attempts=2),
+                            [capability], tmp_path)
+    controller.tick()
+    process, started, _ = controller.running[job_id]
+    controller.running[job_id] = (process, started - 4000, None)  # past timeout
+    controller.poll(now=time.time())
+    assert not controller.running
+    assert process.poll() is not None, "timed-out worker must be killed"
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with controller.db.read() as con:
+            row = con.execute("SELECT status, error FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if row["status"] == "failed":
+            break
+        time.sleep(0.1)
+    assert row["status"] == "failed" and row["error"], "the final attempt must fail visibly"
+
+
+def test_launch_error_keeps_job_queued_with_backoff(settings, tmp_path):
+    job_id = _queue_job(settings, mark=True)
+    capability = Capability(format="depth-video-v1", pipeline="vda-depth-v1",
+                            command=("/nonexistent/worker-binary",))
+    controller = Controller(_db(settings), Policy(launch_spacing=0, backoff_seconds=60),
+                            [capability], tmp_path)
+    controller.tick()
+    assert not controller.running
+    with controller.db.read() as con:
+        row = con.execute("SELECT status, attempts, next_attempt_at FROM jobs WHERE id=?", (job_id,)).fetchone()
+    assert row["status"] == "queued" and row["attempts"] == 1 and row["next_attempt_at"]

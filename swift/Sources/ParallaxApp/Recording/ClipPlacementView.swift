@@ -22,6 +22,9 @@ struct ClipPlace: Equatable {
 struct ClipPlacementView: View {
     let clipURL: URL
     let store: NowayProcessingStore
+    /// Shared with the gallery so a position kept warm while the camera was
+    /// open is ready on arrival, instead of a cold fix behind a spinner.
+    var userLocation: NowayUserLocation = NowayUserLocation()
     var onboarding: NowayOnboardingStore? = nil
     var onSubmitted: (String) -> Void = { _ in }
     var onDone: () -> Void = {}
@@ -38,7 +41,6 @@ struct ClipPlacementView: View {
     @State private var resolveTask: Task<Void, Never>?
     @State private var lastResolved: CLLocationCoordinate2D?
     @State private var locationDenied = false
-    @State private var userLocation = NowayUserLocation()
     @State private var confirmExit = false
 
     private var locating: Bool { userLocation.isRequesting }
@@ -248,7 +250,9 @@ struct ClipPlacementView: View {
     /// Starts the map on the person's position, falls back to the clip's own
     /// metadata, and otherwise shows a wide view so they can find their spot.
     private func prepare() async {
-        if let coordinate = await userLocation.currentCoordinate(refresh: true) {
+        // A fix warmed while the camera was open answers immediately; this only
+        // waits when nothing recent is known yet.
+        if let coordinate = await userLocation.currentCoordinate(maxAge: 300) {
             centerCoordinate = coordinate
             lastResolved = coordinate
             camera = .region(MKCoordinateRegion(center: coordinate,

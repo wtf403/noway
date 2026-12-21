@@ -24,65 +24,62 @@ const sync=()=>{prev.disabled=rail.scrollLeft<3;next.disabled=rail.scrollLeft+ra
 function shift(dir){const card=rail.querySelector('.tile');rail.scrollBy({left:dir*(card.getBoundingClientRect().width+12),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
 prev.addEventListener('click',()=>shift(-1));next.addEventListener('click',()=>shift(1));rail.addEventListener('scroll',sync,{passive:true});addEventListener('resize',sync);sync();
 document.querySelectorAll('.save').forEach(a=>a.addEventListener('click',e=>{if(a.getAttribute('href')==='#download')a.href=a.querySelector('img').src;}));document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>{const lang=b.dataset.lang;document.querySelectorAll('[data-lang]').forEach(z=>z.setAttribute('aria-pressed',z.dataset.lang===lang?'true':'false'));document.querySelectorAll('[data-locale]').forEach(a=>a.hidden=a.dataset.locale!==lang)}));</script><section class="nw-stage" id="promo-assets" aria-labelledby="promo-title">
-<h3 id="promo-title">Промо-изображения · Promo images</h3>
-<p><strong>EN/RU.</strong> Три типа изображений для карточки: заголовок продукта (Header), результаты поиска (Search Results) и скриншот версии. Размеры соответствуют требованиям App Store Connect.</p>
-<p><button data-lang="ru" aria-pressed="true">RU</button> <button data-lang="en" aria-pressed="false">EN</button></p>
-<div data-locale="ru">
-<h4>Русский · Header 3840×1646</h4><p><img width="3840" height="1646" loading="lazy" src="noway-assets/header-ru-html.png" alt="Header на русском: Noway - Твои воспоминания в движении"></p>
-<h4>Русский · Search Results 1920×1280</h4><p><img width="1920" height="1280" loading="lazy" src="noway-assets/search-ru-html.png" alt="Search Results на русском: Найди момент по ощущению"></p>
-<h4>Русский · Скриншот 1170×2532</h4><p><img width="1170" height="2532" loading="lazy" src="noway-assets/shot-ru-html.png" alt="Скриншот на русском: Наклони и загляни"></p>
+<h3 id="promo-title">Материалы для App Store</h3>
+<p class="store-capture-note">Экран приветствия снят на iPhone на русском и английском. Русскую галерею удалось открыть на iPhone. В макетах пока используется английский снимок галереи: нужен полноразмерный снимок русского интерфейса без открытых меню.</p>
+<link rel="stylesheet" href="www/assets/noway-typography.css">
+<link rel="stylesheet" href="noway-assets/store-art.css">
+<div class="store-set" lang="ru" data-art-set="ru">
+  <figure class="store-tile store-header" style="--ratio:3840 / 1646">
+    <div class="store-art" id="art-header-ru">
+      <div class="store-copy"><img class="store-mark" src="swift/App/NowayIcon/waymark-light.png" alt=""><h4>Noway</h4><p>Воспоминания в движении</p></div><div class="store-phones"><img src="noway-assets/source-welcome-ru.png" alt="Экран приветствия Noway на русском"><img src="noway-assets/source-gallery.png" alt="Галерея Noway"></div>
+    </div>
+    <figcaption><a href="noway-assets/header-ru-html.png" download>Header · 3840 × 1646 · PNG</a></figcaption>
+  </figure>
+  <figure class="store-tile store-search" style="--ratio:1920 / 1280">
+    <div class="store-art" id="art-search-ru">
+      <div class="store-copy"><img class="store-mark" src="swift/App/NowayIcon/waymark-light.png" alt=""><h4>Ваши моменты в одном месте</h4><p>Возвращайтесь к любимым кадрам</p></div><div class="store-phones"><img src="noway-assets/source-gallery.png" alt="Noway gallery"></div>
+    </div>
+    <figcaption><a href="noway-assets/search-ru-html.png" download>Search Results · 1920 × 1280 · PNG</a></figcaption>
+  </figure>
+  <figure class="store-tile store-shot" style="--ratio:1320 / 2868">
+    <div class="store-art" id="art-shot-ru">
+      <div class="store-copy"><h4>Сохраните момент</h4><p>Личная галерея на iPhone</p></div><div class="store-phones"><img src="noway-assets/source-gallery.png" alt="Noway gallery"></div>
+    </div>
+    <figcaption><a href="noway-assets/shot-ru-html.png" download>iPhone 6.9″ Screenshot · 1320 × 2868 · PNG</a></figcaption>
+  </figure>
 </div>
-<div data-locale="en" hidden>
-<h4>English · Header 3840×1646</h4><p><img width="3840" height="1646" loading="lazy" src="noway-assets/header-en-html.png" alt="English header: Noway - Your memories, in motion"></p>
-<h4>English · Search Results 1920×1280</h4><p><img width="1920" height="1280" loading="lazy" src="noway-assets/search-en-html.png" alt="English search results: Find a memory by what it felt like"></p>
-<h4>English · Screenshot 1170×2532</h4><p><img width="1170" height="2532" loading="lazy" src="noway-assets/shot-en-html.png" alt="English screenshot: Tilt to look around"></p>
+<div class="store-set" lang="en" data-art-set="en" hidden>
+  <figure class="store-tile store-header" style="--ratio:3840 / 1646">
+    <div class="store-art" id="art-header-en">
+      <div class="store-copy"><img class="store-mark" src="swift/App/NowayIcon/waymark-light.png" alt=""><h4>Noway</h4><p>Memories in motion</p></div><div class="store-phones"><img src="noway-assets/source-welcome-en.png" alt="Noway welcome screen in English"><img src="noway-assets/source-gallery.png" alt="Noway gallery"></div>
+    </div>
+    <figcaption><a href="noway-assets/header-en-html.png" download>Header · 3840 × 1646 · PNG</a></figcaption>
+  </figure>
+  <figure class="store-tile store-search" style="--ratio:1920 / 1280">
+    <div class="store-art" id="art-search-en">
+      <div class="store-copy"><img class="store-mark" src="swift/App/NowayIcon/waymark-light.png" alt=""><h4>Your moments in one place</h4><p>Come back to your favorite clips</p></div><div class="store-phones"><img src="noway-assets/source-gallery.png" alt="Noway gallery"></div>
+    </div>
+    <figcaption><a href="noway-assets/search-en-html.png" download>Search Results · 1920 × 1280 · PNG</a></figcaption>
+  </figure>
+  <figure class="store-tile store-shot" style="--ratio:1320 / 2868">
+    <div class="store-art" id="art-shot-en">
+      <div class="store-copy"><h4>Keep the moment</h4><p>A personal gallery on iPhone</p></div><div class="store-phones"><img src="noway-assets/source-gallery.png" alt="Noway gallery"></div>
+    </div>
+    <figcaption><a href="noway-assets/shot-en-html.png" download>iPhone 6.9″ Screenshot · 1320 × 2868 · PNG</a></figcaption>
+  </figure>
 </div>
-<p class="nw-next"><strong>Дальше.</strong> Загрузить эти изображения в App Store Connect: Header и Search Results в разделе Product Page Information, скриншоты в разделе Previews and Screenshots.</p>
 </section>
-<script>document.addEventListener('click',function(e){var b=e.target.closest('[data-lang]');if(!b)return;var lang=b.getAttribute('data-lang'),sec=b.closest('.nw-stage');if(!sec)return;sec.querySelectorAll('[data-lang]').forEach(function(z){z.setAttribute('aria-pressed', z===b?'true':'false');});sec.querySelectorAll('[data-locale]').forEach(function(a){a.hidden=a.getAttribute('data-locale')!==lang;});}, true);</script>
-<section class="nw-stage" id="promo-html" aria-labelledby="promo-html-title">
-<h3 id="promo-html-title">Промо-иллюстрации (HTML) · Promo illustrations (HTML)</h3>
-<p>Иллюстрации собраны как HTML из наших ресурсов (Manrope и Cormorant, знак waymark, снимки с iPhone) и снимаются как скриншоты нужного размера. <button type="button" data-lang="ru" aria-pressed="true">RU</button> <button type="button" data-lang="en" aria-pressed="false">EN</button></p>
-<div data-locale="ru">
-<figure class="nw-art nw-art-header" id="art-header-ru"><link rel="stylesheet" href="www/assets/noway-typography.css"><div class="nw-art-inner"><img class="nw-mark" src="swift/App/NowayIcon/waymark-light.png" width="64" height="64" alt=""><div class="nw-copy"><div class="nw-brand">Noway</div><div class="nw-tagline">Твои воспоминания в движении</div></div><div class="nw-cards"><img src="swift/build/store-assets/screenshots/01-gallery.png" width="420" height="909" alt="Галерея Noway"><img src="swift/build/store-assets/screenshots/02-viewer.png" width="300" height="649" alt="Просмотр момента"></div></div></figure>
-<figcaption>Header · ru · 3840×1646 · <code>#art-header-ru</code></figcaption>
-<figure class="nw-art nw-art-search" id="art-search-ru"><div class="nw-art-inner"><div class="nw-copy"><div class="nw-search-title">Найди момент по ощущению</div><div class="nw-search-sub">Пространственный поиск по галерее</div></div><img src="swift/build/store-assets/screenshots/03-viewer-bear.png" width="330" height="714" alt="Просмотр момента с медведем"></div></figure>
-<figcaption>Search Results · ru · 1920×1280 · <code>#art-search-ru</code></figcaption>
-<figure class="nw-art nw-art-shot" id="art-shot-ru"><div class="nw-art-inner"><div class="nw-shot-copy"><div class="nw-shot-title">Наклони и загляни</div><div class="nw-shot-sub">Настоящий параллакс без шлема</div></div><img src="swift/build/store-assets/screenshots/02-viewer.png" width="580" height="1255" alt="Просмотр момента"></div></figure>
-<figcaption>Screenshot · ru · 1170×2532 · <code>#art-shot-ru</code></figcaption>
-</div>
-<div data-locale="en" hidden>
-<figure class="nw-art nw-art-header" id="art-header-en"><div class="nw-art-inner"><img class="nw-mark" src="swift/App/NowayIcon/waymark-light.png" width="64" height="64" alt=""><div class="nw-copy"><div class="nw-brand">Noway</div><div class="nw-tagline">Your memories, in motion</div></div><div class="nw-cards"><img src="swift/build/store-assets/screenshots/01-gallery.png" width="420" height="909" alt="Noway gallery"><img src="swift/build/store-assets/screenshots/02-viewer.png" width="300" height="649" alt="Moment viewer"></div></div></figure>
-<figcaption>Header · en · 3840×1646 · <code>#art-header-en</code></figcaption>
-<figure class="nw-art nw-art-search" id="art-search-en"><div class="nw-art-inner"><div class="nw-copy"><div class="nw-search-title">Find a memory by what it felt like</div><div class="nw-search-sub">Spatial search across your gallery</div></div><img src="swift/build/store-assets/screenshots/03-viewer-bear.png" width="330" height="714" alt="Moment viewer"></div></figure>
-<figcaption>Search Results · en · 1920×1280 · <code>#art-search-en</code></figcaption>
-<figure class="nw-art nw-art-shot" id="art-shot-en"><div class="nw-art-inner"><div class="nw-shot-copy"><div class="nw-shot-title">Tilt to look around</div><div class="nw-shot-sub">Real parallax, no headset needed</div></div><img src="swift/build/store-assets/screenshots/02-viewer.png" width="580" height="1255" alt="Moment viewer"></div></figure>
-<figcaption>Screenshot · en · 1170×2532 · <code>#art-shot-en</code></figcaption>
-</div>
-<p class="nw-next"><strong>Дальше.</strong> Каждый блок снимается как скриншот с размером в подписи и загружается в App Store Connect.</p>
-</section>
-<style>
-.nw-art{margin:1.2rem 0 2rem;overflow:hidden;border-radius:1rem}
-.nw-art-inner{position:relative;box-sizing:border-box;overflow:hidden;background:linear-gradient(160deg,#fbfbfa 0%,#efefec 38%,#d9d9d5 78%,#c7c7c2 100%);font-family:"Noway Manrope",Manrope,system-ui,sans-serif;color:#0a0a0a}
-.nw-art img{display:block}
-.nw-mark{position:absolute;left:4%;top:7%;width:72px;height:72px;opacity:.9;filter:invert(1)}
-.nw-art-header .nw-art-inner{width:1920px;height:823px}
-.nw-art-header .nw-copy{position:absolute;left:4.5%;top:34%}
-.nw-brand{font-family:"Noway Cormorant",Cormorant,Georgia,serif;font-size:132px;line-height:1;font-weight:600;letter-spacing:-.015em}
-.nw-tagline{margin-top:16px;font-size:34px;color:#575753;font-weight:500;letter-spacing:.01em}
-.nw-art-header .nw-cards{position:absolute;right:4.5%;bottom:0;display:flex;gap:34px;align-items:flex-end}
-.nw-art-header .nw-cards img{border-radius:26px;border:3px solid #fff;box-shadow:0 24px 60px rgba(0,0,0,.28)}
-.nw-art-header .nw-cards img:first-child{width:360px;height:781px}
-.nw-art-header .nw-cards img:last-child{width:250px;height:542px;margin-bottom:60px}
-.nw-art-search .nw-art-inner{width:960px;height:640px}
-.nw-art-search .nw-copy{position:absolute;left:7%;top:34%;width:54%}
-.nw-search-title{font-family:"Noway Cormorant",Cormorant,Georgia,serif;font-size:62px;line-height:1.05;font-weight:600;color:#0a0a0a}
-.nw-search-sub{margin-top:18px;font-size:26px;color:#575753}
-.nw-art-search img{position:absolute;right:7%;top:9%;height:82%;width:auto;border-radius:26px;border:3px solid #fff;box-shadow:0 24px 60px rgba(0,0,0,.28)}
-.nw-art-shot .nw-art-inner{width:585px;height:1266px}
-.nw-shot-copy{position:absolute;left:7%;top:5%;width:86%;z-index:1}
-.nw-shot-title{font-family:"Noway Cormorant",Cormorant,Georgia,serif;font-size:50px;line-height:1.05;font-weight:600;color:#0a0a0a}
-.nw-shot-sub{margin-top:8px;font-size:23px;color:#575753}
-.nw-art-shot img{position:absolute;left:50%;top:19%;transform:translateX(-50%);height:78%;width:auto;border-radius:30px;border:3px solid #fff;box-shadow:0 24px 60px rgba(0,0,0,.28)}
-</style>
+<script>
+const artwork = document.querySelector('#promo-assets');
+const cardsSection = document.querySelector('#cards').closest('section');
+cardsSection.append(artwork);
+cardsSection.querySelectorAll('[data-lang]').forEach(button => {
+  button.addEventListener('click', () => {
+    const language = button.dataset.lang;
+    artwork.querySelectorAll('[data-art-set]').forEach(set => {
+      set.hidden = set.dataset.artSet !== language;
+    });
+  });
+});
+</script>
 </body></html>

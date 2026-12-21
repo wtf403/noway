@@ -137,6 +137,22 @@ final class NowayUserLocation: NSObject {
         }
     }
 
+    /// Starts updates only when access was already granted: no permission
+    /// prompt and no waiting for a fix. Called while the camera is open so a
+    /// place screen that opens next has a warm position instead of a cold GPS
+    /// wait and a spinning current-location indicator.
+    func prewarm() {
+        guard diagnostic == nil else { return }
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            wantsTracking = true
+            isDenied = false
+            beginTracking()
+        default:
+            break
+        }
+    }
+
     /// Stops the continuous updates when the map goes away. The last fix is
     /// kept, so the next request can answer from it immediately.
     func stop() {

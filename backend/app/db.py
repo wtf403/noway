@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -108,6 +109,7 @@ class Database:
                 self._migrate(connection)
             connection.executescript(SCHEMA)
             self._migrate(connection)
+            self._cleanup(connection)
             self._schema_ready = True
         finally:
             connection.close()
@@ -144,6 +146,21 @@ class Database:
         )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(deleted_at)"
+        )
+
+    @staticmethod
+    def _cleanup(connection: sqlite3.Connection) -> None:
+        """Drop rows no job can use any more, so the file does not grow forever.
+
+        A lease is only meaningful while its job is processing: finished,
+        cancelled, archived or re-queued jobs leave one behind whenever a
+        worker died without publishing. Expired leases are removed too. This
+        runs after migrations, when every column it reads exists.
+        """
+        connection.execute(
+            """DELETE FROM worker_leases WHERE expires_at <= ?
+               OR job_id IN (SELECT id FROM jobs WHERE status != 'processing')""",
+            (time.time(),),
         )
 
     def connect_ready(self) -> sqlite3.Connection:

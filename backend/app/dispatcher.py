@@ -64,7 +64,6 @@ class Policy:
     reservation_seconds: int = 1800
     timeout_seconds: int = 3600
     poll_seconds: int = 10
-    smoke_only: bool = True
 
     def __post_init__(self) -> None:
         if not (1 <= self.max_concurrent <= 4 and 0 <= self.launch_spacing <= 3600
@@ -385,7 +384,6 @@ def main() -> None:
         backoff_seconds=int(os.environ.get("NOWAY_DISPATCH_BACKOFF", "120")),
         reservation_seconds=int(os.environ.get("NOWAY_DISPATCH_RESERVATION", "1800")),
         timeout_seconds=int(os.environ.get("NOWAY_DISPATCH_TIMEOUT", "3600")),
-        smoke_only=os.environ.get("NOWAY_DISPATCH_SMOKE_ONLY", "1") == "1",
     )
     db = Database(settings.db_path)
     db.initialize()

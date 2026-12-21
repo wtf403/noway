@@ -17,6 +17,13 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
+try:
+    import runtime_pool
+    from runtime_pool import AllocationBlocked
+except ImportError:  # imported as part of a package elsewhere
+    from . import runtime_pool
+    from .runtime_pool import AllocationBlocked
+
 
 def heartbeat_interval(lease, override=None):
     """Seconds between heartbeats: a third of the lease left, capped at two minutes."""
@@ -48,12 +55,19 @@ def progress_from_log(path, fraction):
 
 def archive_source(repo):
     buffer = io.BytesIO()
+    files = [repo / 'swift/Scripts/build-video-depth.py',
+             repo / 'backend/processing/normalize_video.py',
+             repo / 'backend/model-registry/run-depth-comparator.py',
+             repo / 'backend/model-registry/requirements-comparator.txt']
+    files += sorted((repo / 'swift/converter/spatial_converter').glob('*.py'))
+    missing = [str(path.relative_to(repo)) for path in files if not path.is_file()]
+    if missing or not (repo / 'swift/converter/spatial_converter').is_dir():
+        # Spatial mode needs the converter sources; say which, instead of
+        # failing later with a bare FileNotFoundError inside tarfile.
+        raise FileNotFoundError(
+            f'Spatial converter sources missing from {repo}: '
+            + (', '.join(missing) or 'swift/converter/spatial_converter'))
     with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
-        files = [repo / 'swift/Scripts/build-video-depth.py',
-                 repo / 'backend/processing/normalize_video.py',
-                 repo / 'backend/model-registry/run-depth-comparator.py',
-                 repo / 'backend/model-registry/requirements-comparator.txt']
-        files += sorted((repo / 'swift/converter/spatial_converter').glob('*.py'))
         for path in files:
             archive.add(path, arcname=str(path.relative_to(repo)))
     return base64.b64encode(buffer.getvalue()).decode()
@@ -143,17 +157,6 @@ def stage_upload(args, payload, fingerprint, directory, chunk_bytes=6 * 1024 * 1
     return path
 
 
-def allocate_for_job(args, job_id, provider, directory):
-    """Acquire this job's single runtime, persisted by request id across crashes."""
-    import runtime_pool
-    store = runtime_pool.RequestStore(Path(directory) / 'requests')
-    locks = Path(directory) / 'locks'
-    target, record = runtime_pool.acquire_runtime(job_id, store, locks, provider)
-    args.request_id = record['request_id']
-    args.account = provider.account
-    return target, record
-
-
 def release_runtime(provider, target, keep=False):
     """Release an owned runtime unless explicitly kept; never raises on cleanup."""
     if keep or target is None:
@@ -165,7 +168,33 @@ def release_runtime(provider, target, keep=False):
         return f'release-failed:{type(error).__name__}'
 
 
-def run_one(args):
+def allocation_readiness(provider, job_id, store):
+    """Read-only check before claiming: would allocation be attempted at all?
+
+    Returns (ok, reason). It never allocates. A persisted request that was
+    already issued (and is not confirmed) is not ready, because a claim now
+    would only end in reconcile-required and burn the job's lease.
+    """
+    record = store.load(job_id) if store is not None and job_id else None
+    if record is not None and record.get('issued'):
+        status = provider.status(record['request_id'], record['gpu'], record['shape'])
+        if status.get('status') != 'confirmed':
+            return False, (f'request {record["request_id"]} already issued '
+                           f'({status.get("status")}); reset it after verifying it is terminal')
+    return True, 'ready'
+
+
+def claim_one(args):
+    """Claim exactly one job, or none. Returns (client, lease) or (None, None)."""
+    # Read-only readiness check: if an earlier request for this job was already
+    # issued, allocation could only reconcile, so do not claim and burn it.
+    if getattr(args, 'provider', None) is not None:
+        ok, reason = allocation_readiness(args.provider, getattr(args, 'expected_job_id', None),
+                                          getattr(args, 'request_store', None))
+        if not ok:
+            raise AllocationBlocked(f'allocation not ready: {reason}',
+                                    request_id=getattr(args, 'expected_job_id', None),
+                                    reason='not-ready')
     token = args.token_file.read_text().strip()
     origin = urlsplit(args.backend)
     if origin.scheme != 'https' and not (origin.scheme == 'http' and origin.hostname in ('localhost', '127.0.0.1')):
@@ -196,20 +225,93 @@ def run_one(args):
     claim = request('POST', '/v1/worker/claim', json=claim_body)
     if claim.status_code == 204:
         client.close()
-        return {'status': 'idle'}
+        return None, None
     lease = claim.json()
     job_id = lease['job_id']
-    interval = heartbeat_interval(lease, getattr(args, 'heartbeat_seconds', None))
     if expected_job_id and job_id != expected_job_id:
         client.close()
-        raise RuntimeError(f'Claimed different job {job_id}; no processing, heartbeat or fail sent; lease will expire')
-    import re
+        raise RuntimeError(f'Claimed different job {job_id}; it is left to expire, not processed')
     if not re.fullmatch('[A-Za-z0-9_-]{1,80}', job_id):
+        client.close()
         raise ValueError('Unsafe job ID')
+    return client, lease
+
+
+def run_one(args):
+    """Claim once, then process. A runtime is allocated only after a claim."""
+    client, lease = claim_one(args)
+    if lease is None:
+        return {'status': 'idle'}
+    allocation = getattr(args, 'allocation', None)
+    outcome = None
+    try:
+        outcome = process_lease(args, client, lease)
+        return outcome
+    except BaseException as error:
+        if allocation is not None:
+            # Allocation may have been confirmed before it raised: reconcile
+            # the persisted request and adopt any live runtime so it is released.
+            provider = getattr(args, 'provider', None)
+            record = None
+            try:
+                record = getattr(args, 'request_store', None)
+                record = record.load(lease['job_id']) if record is not None else None
+                if provider is not None and record is not None:
+                    status = provider.status(record['request_id'], record['gpu'], record['shape'])
+                    if status.get('status') == 'confirmed':
+                        args.allocated_target = provider.attach(record['request_id'], record['gpu'], record['shape'])
+            except Exception:
+                pass
+            # The lease is still ours here (maybe never heartbeated): never
+            # leave it to expire silently on an allocation failure.
+            try:
+                client.post(urljoin(args.backend, f'/v1/worker/jobs/{lease["job_id"]}/fail'),
+                            json={'lease_token': lease['lease_token'], 'error': type(error).__name__},
+                            timeout=(15, 30), allow_redirects=False)
+            except requests.RequestException:
+                pass
+        raise
+    finally:
+        if allocation is not None:
+            provider = getattr(args, 'provider', None)
+            released = release_runtime(provider,
+                                       getattr(args, 'allocated_target', None),
+                                       keep=getattr(args, 'keep_runtime', False))
+            if released == 'released' and provider is not None and getattr(args, 'request_store', None):
+                # Verified release: persist the terminal state so a retry can
+                # allocate one fresh request without a manual reset.
+                try:
+                    released += ':' + runtime_pool.mark_released(
+                        args.request_store, lease['job_id'], provider, args.request_id)
+                except Exception as error:
+                    released += f':mark-failed:{type(error).__name__}'
+            if isinstance(outcome, dict):
+                outcome['runtime_release'] = released
+
+
+def process_lease(args, client, lease):
+    token = args.token_file.read_text().strip()
+    mock_mp4 = getattr(args, 'mock_mp4', False)
+    job_id = lease['job_id']
+    backend = urlsplit(args.backend)
+    allocation = getattr(args, 'allocation', None)
+    interval = heartbeat_interval(lease, getattr(args, 'heartbeat_seconds', None))
     endpoint = '/v1/worker/jobs/' + job_id
     stopped, lost = threading.Event(), threading.Event()
     directory = args.evidence / job_id
-    directory.mkdir(parents=True, exist_ok=False)
+    # Retries of one job append evidence instead of crashing on an existing dir.
+    directory.mkdir(parents=True, exist_ok=True)
+
+    def request(method, path, **kwargs):
+        url = urljoin(args.backend, path)
+        target = urlsplit(url)
+        if (target.scheme, target.netloc) != (backend.scheme, backend.netloc):
+            # A lease-provided URL must never send the worker token off-origin.
+            raise ValueError('Backend source must use same origin')
+        response = client.request(method, url, timeout=(15, 180), allow_redirects=False, **kwargs)
+        if response.status_code not in (200, 201, 202, 204):
+            raise RuntimeError(f'Worker API HTTP {response.status_code}')
+        return response
     reported = [0.0]
     send_lock = threading.Lock()
 
@@ -263,6 +365,12 @@ def run_one(args):
         if len(payload) != source['size'] or fingerprint != source['sha256']:
             raise ValueError('Downloaded source hash/size mismatch')
         progress(0.05)
+        if allocation is not None:
+            # Heartbeat is running: the lease stays alive during allocation.
+            target, record = allocation()
+            args.request_id, args.account = record['request_id'], getattr(args, 'account', None)
+            args.allocated_target = target
+            progress(0.10)
         # Stage the clip in chunks when the runtime proxy is used, so a real
         # phone-sized upload is not embedded in one script literal.
         staged = stage_upload(args, payload, fingerprint, directory) if mock_mp4 and getattr(args, 'request_id', None) else None
@@ -348,14 +456,51 @@ def main():
     p.add_argument('--long-edge', type=int, default=480)
     p.add_argument('--heartbeat-seconds', type=float,
                    help='override the interval derived from the lease expiry')
+    p.add_argument('--allocate', action='store_true',
+                   help='allocate or reconcile this job\'s runtime automatically (server mode)')
+    p.add_argument('--keep-runtime', action='store_true',
+                   help='do not release the runtime on exit (debugging only)')
+    p.add_argument('--reset-request', action='store_true',
+                   help='operator only: forget an issued request after verifying it is terminal')
     p.add_argument('--evidence', type=Path, default=Path(__file__).with_name('evidence') / 'requests')
     a = p.parse_args()
-    if a.repo is None:
+    # Only spatial mode archives repository sources; the mock MP4 path never needs a checkout.
+    if a.repo is None and not a.mock_mp4:
         parents = Path(__file__).resolve().parents
         if len(parents) < 3:
             p.error('--repo is required when the controller is not inside a Noway checkout')
         a.repo = parents[2]
-    print(json.dumps(run_one(a), indent=2))
+    if not a.allocate:
+        if a.request_id:
+            raise SystemExit('--request-id is only used with --allocate; the runtime is chosen per job')
+        print(json.dumps(run_one(a), indent=2))
+        return
+    # Server mode: claim first, then allocate this job's runtime inside the lease.
+    from runtime_pool import AllocationBlocked, AllocationError, JobLock, RequestStore, acquire_runtime, reset_request
+    from official_provider import OfficialProvider
+    provider = OfficialProvider(a.account)
+    if not a.expected_job_id:
+        raise SystemExit('--allocate requires --expected-job-id')
+    store = RequestStore(a.evidence / 'requests')
+    with JobLock(a.evidence / 'locks', a.expected_job_id):
+        if a.reset_request:
+            print(json.dumps(reset_request(store, a.expected_job_id, provider,
+                                           operator_confirmed_terminal=True), indent=2, default=str))
+            return
+        a.provider, a.keep_runtime, a.request_store = provider, a.keep_runtime, store
+        a.allocation = lambda: acquire_runtime(a.expected_job_id, store, provider)
+        try:
+            outcome = run_one(a)
+        except AllocationBlocked as error:
+            # Definite refusal: reuse the same request id once the cause is fixed.
+            print(json.dumps(dict(status='blocked', request_id=error.request_id,
+                                  reason=error.reason), indent=2))
+            raise SystemExit(3)
+        except AllocationError as error:
+            # Ambiguous or issued-but-absent: reconcile next run, never a second POST.
+            print(json.dumps(dict(status='reconcile-required', error=str(error)), indent=2))
+            raise SystemExit(4)
+        print(json.dumps(outcome, indent=2))
 
 
 if __name__ == '__main__':

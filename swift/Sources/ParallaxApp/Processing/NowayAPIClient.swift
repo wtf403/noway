@@ -149,6 +149,14 @@ struct NowayAPIClient: Sendable {
         return try Self.decode(NowayJobDTO.self, data: data, response: response)
     }
 
+    /// Puts a failed clip back in the queue as the same job, with the upload
+    /// the server already holds. Retry resumes; it never sends a second copy.
+    func retryJob(id: String) async throws -> NowayJobDTO {
+        let request = try await Self.scoped(try makeRequest(path: "v1/jobs/\(id)/retry", method: "POST"), base: baseURL, identity: identity)
+        let (data, response) = try await session.data(for: request, delegate: request.value(forHTTPHeaderField: "Authorization") == nil ? nil : NowayNoUploadRedirects())
+        return try Self.decode(NowayJobDTO.self, data: data, response: response)
+    }
+
     /// Jobs one owner uploaded, newest first. Empty `statuses` lists every
     /// job; the active ones are what the gallery shows as preparing.
     func jobs(owner: String, statuses: [String] = []) async throws -> [NowayJobDTO] {

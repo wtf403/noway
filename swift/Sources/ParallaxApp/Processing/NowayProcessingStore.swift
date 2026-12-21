@@ -435,33 +435,51 @@ final class NowayProcessingStore {
         }
     }
 
-    /// Retries a failed job by submitting it again, or resumes a pending job.
+    /// Retries a job in place: the same server job, with the upload it already
+    /// holds. Nothing is sent again, so no second job or scene appears.
     func retry(jobID: String) async {
         loadIfNeeded()
         guard let job = jobs.first(where: { $0.id == jobID }) else { return }
         error = nil
-        if job.status == "failed" || job.status == "cancelled" {
-            guard let source = jobSource(jobID),
-                  FileManager.default.fileExists(atPath: source.path) else {
-                error = "The original clip for this job is no longer available. Submit it again."
-                return
-            }
-            let meta = jobMeta[jobID]
-            await submit(
-                videoURL: source,
-                city: meta?.city,
-                capturedAt: meta?.capturedAt ?? .now,
-                format: meta?.format, retryOf: jobID
-            )
-        } else {
+        if job.needsAttention {
             // A job that looked unresponsive just failed to answer; give the
             // server a moment before asking again so a quick tap does not
             // immediately exhaust the failure budget a second time.
             if job.status == "connectionLost" {
                 do { try await Task.sleep(for: policy.retryDelay) } catch { return }
             }
+            // Optimistically requeue so the card leaves its error state now;
+            // the server's answer replaces this snapshot when it arrives.
+            setStatus("queued", error: nil, for: jobID)
             startPolling(jobID: jobID)
+            do {
+                let dto = try await makeClient().retryJob(id: jobID)
+                apply(dto)
+            } catch where Self.isCancellation(error) {
+                return
+            } catch NowayAPIError.http(status: 404, message: _) {
+                // The server no longer has this job; say so instead of polling
+                // an id that will never answer.
+                setStatus("failed", error: "This clip is no longer on the server. Record it again.", for: jobID)
+            } catch {
+                self.error = message(for: error)
+                // Keep watching: the requeue may have reached the server even
+                // when its reply did not reach the iPhone.
+            }
+            persistJobs()
+            return
         }
+        startPolling(jobID: jobID)
+    }
+
+    /// Local status change that keeps the job's id, source and metadata.
+    private func setStatus(_ status: String, error: String?, for jobID: String) {
+        guard let index = jobs.firstIndex(where: { $0.id == jobID }) else { return }
+        jobs[index].status = status
+        jobs[index].error = error
+        jobs[index].phase = nil
+        jobs[index].processingProgress = nil
+        revisions[jobID, default: 0] += 1
     }
 
     func cancel(jobID: String) async {
@@ -620,12 +638,34 @@ final class NowayProcessingStore {
             )
         }
         for job in storedJobs { jobMeta[job.id] = job }
+        pruneSources()
 
         // A crash can leave staging directories behind; they are never ready.
         if let entries = try? FileManager.default.contentsOfDirectory(
             at: storage.stagingDirectory, includingPropertiesForKeys: nil
         ) {
             for entry in entries { try? FileManager.default.removeItem(at: entry) }
+        }
+    }
+
+    /// Deletes saved retry copies nothing can use: a copy of a finished job,
+    /// and a copy whose job is no longer in the persisted queue. Unknown ids
+    /// are kept for a week first, in case the queue file was lost, and the
+    /// copies of failed or interrupted jobs stay since Retry resumes from them.
+    private func pruneSources() {
+        let directory = storage.root.appendingPathComponent("Sources", isDirectory: true)
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        )) ?? []
+        guard !entries.isEmpty else { return }
+        let stale = Date.now.addingTimeInterval(-7 * 24 * 60 * 60)
+        for entry in entries {
+            let name = entry.deletingPathExtension().lastPathComponent
+            let status = jobs.first(where: { $0.id == name })?.status
+            let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate ?? .now
+            let obsolete = status == "ready" || (status == nil && modified < stale)
+            if obsolete { try? FileManager.default.removeItem(at: entry) }
         }
     }
 

@@ -2,6 +2,7 @@
 import SwiftUI
 import AVFoundation
 import CoreLocation
+import ParallaxKit
 
 /// Shared by Home and Preferences so cached credentials never look like a
 /// freshly verified session. This does not grant access or replace sign-in.
@@ -384,20 +385,16 @@ struct AccountView: View {
     private var sessionSection: some View {
         VStack(spacing: 12) {
             if NowayAppleAccount.shared.connected {
-                if NowayAppleAccount.shared.privateLibraryState == .ready {
-                    Label(NowayLocalized("Signed in with Apple"), systemImage: "person.crop.circle.badge.checkmark")
-                } else {
+                if NowayAppleAccount.shared.privateLibraryState != .ready {
                     NowayPrivateLibraryNotice()
                 }
                 Button {
                     finishAccount(delete: false)
                 } label: {
                     Label(NowayLocalized("Sign out"), systemImage: "person.crop.circle.badge.xmark")
-                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(.black)
+                .buttonStyle(.glass)
                 Button {
                     confirmDelete = true
                 } label: {
@@ -503,10 +500,6 @@ struct ArchivedVideosSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(NowayLocalized("Archived videos are hidden from your gallery. They are deleted only when you delete your account."))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
                     VStack(spacing: 0) {
                         if store.trash.isEmpty && archivedSamples.isEmpty {
                             HStack(spacing: 12) {
@@ -579,8 +572,7 @@ struct ArchivedVideosSheet: View {
             NowaySampleArchive.shared.restore(memory.stableKey)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "archivebox")
-                    .foregroundStyle(.secondary)
+                ArchivedVideoThumbnail(source: memory.video)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.subheadline)
@@ -615,9 +607,7 @@ struct ArchivedVideosSheet: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "archivebox")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+                ArchivedVideoThumbnail(source: store.sourceURL(for: entry.job.id))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.subheadline)
@@ -654,6 +644,41 @@ struct ArchivedVideosSheet: View {
 
     private func archivedCaption(_ date: Date) -> String {
         String(format: NowayLocalized("Archived %@"), date.formatted(date: .abbreviated, time: .omitted))
+    }
+}
+
+/// A still from an archived clip, decoded from the local file. The archive
+/// glyph stands in while the frame loads, or when the clip is no longer on disk.
+private struct ArchivedVideoThumbnail: View {
+    let source: URL?
+    @State private var image: UIImage?
+    @State private var displayed: URL?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(.white.opacity(0.09))
+            if let image, displayed == source {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "archivebox")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 44, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityHidden(true)
+        .task(id: source) {
+            image = nil
+            displayed = nil
+            guard let source,
+                  let frame = await NowayCapturePoster.frame(from: source),
+                  !Task.isCancelled else { return }
+            image = UIImage(cgImage: frame)
+            displayed = source
+        }
     }
 }
 #endif

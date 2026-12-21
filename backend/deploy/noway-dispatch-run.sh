@@ -22,4 +22,12 @@ if [ -n "${CREDENTIALS_DIRECTORY:-}" ] && [ -f "$CREDENTIALS_DIRECTORY/worker-to
 fi
 
 cd "$WORKDIR"
+
+# A killed `docker run` client does not always stop its container. Reap the
+# named worker first so a retry never collides with an orphan; ExecStopPost
+# stops it if this dispatcher is terminated mid-job.
+if command -v docker >/dev/null 2>&1; then
+    docker rm -f "${NOWAY_WORKER_CONTAINER:-noway-worker}" >/dev/null 2>&1 || true
+fi
+
 exec "$VENV/bin/python" -m app.dispatcher

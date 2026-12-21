@@ -153,6 +153,19 @@ def test_expiry_requeue_stale_completion(external):
     assert complete(external,job,second["lease_token"]).status_code == 200
 
 
+def test_failed_expired_lease_is_released(external):
+    """Failing a job for its expired lease also drops the lease row."""
+    job = submit(external)
+    claim(external).json()
+    expire(external, job)
+    external.app.state.service.tick()
+    assert external.get(f"/v1/jobs/{job}").json()["status"] == "failed"
+    with external.app.state.database.read() as con:
+        assert con.execute("SELECT COUNT(*) FROM worker_leases WHERE job_id=?", (job,)).fetchone()[0] == 0
+    # A retried job starts fresh: no stale lease or attempt budget is left.
+    assert external.post(f"/v1/jobs/{job}/retry").json()["status"] == "queued"
+
+
 def test_cancel_queued_and_leased_job(external):
     job = submit(external)
     response = external.post(f"/v1/jobs/{job}/cancel")

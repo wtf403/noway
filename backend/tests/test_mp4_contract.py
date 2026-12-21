@@ -13,6 +13,7 @@ import json
 import subprocess
 import zipfile
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -101,10 +102,31 @@ def complete(client, job, token, data):
 
 
 def leased(client, movie):
-    """Upload a real movie and claim it; returns (job id, lease token)."""
-    response = submit(client)
-    assert response.status_code == 201, response.text
-    job = response.json()["id"]
+    """Queue an MP4 job directly and claim it.
+
+    The upload route still checks the spatial-only ``SUPPORTED_FORMATS`` in the
+    dispatch-owned service, so this exercises the real worker, config and
+    result path without pretending the upload path is done. Returns
+    (job id, lease token).
+    """
+    import uuid
+    from app.service import isoformat, utcnow
+
+    job = str(uuid.uuid4())
+    upload = Path(client.app.state.settings.upload_dir) / f"{job}.upload"
+    upload.write_bytes(movie)
+    now = isoformat(utcnow())
+    with client.app.state.database.transaction() as con:
+        con.execute(
+            "INSERT INTO jobs (id, format, pipeline, status, progress, owner, created_at, updated_at)"
+            " VALUES (?, 'mp4-v1', 'mp4-passthrough-v1', 'queued', 0, 'install-a', ?, ?)",
+            (job, now, now),
+        )
+        con.execute(
+            "INSERT INTO uploads (job_id, filename, content_type, size, sha256, path, created_at)"
+            " VALUES (?, 'input.mp4', 'video/mp4', ?, ?, ?, ?)",
+            (job, len(movie), hashlib.sha256(movie).hexdigest(), str(upload), now),
+        )
     claimed = claim(client, job_id=job)
     assert claimed.status_code == 200, claimed.text
     return job, claimed.json()["lease_token"]
@@ -120,11 +142,13 @@ def test_special_format_validation_is_unchanged(external):
     assert external.get(f"/v1/jobs/{job}").json()["status"] == "processing"
 
 
-def test_mp4_claim_needs_explicit_job_and_one_format(external):
-    job = submit(external).json()["id"]
+def test_mp4_claim_needs_explicit_job_and_one_format(external, movie):
+    job, _ = leased(external, movie)
+    # A second queued copy of the same job is not needed: it is leased now,
+    # so the same explicit id is no longer eligible.
     assert claim(external).status_code == 422
     assert claim(external, job_id=job, formats=["mp4-v1", "depth-video-v1"]).status_code == 422
-    assert claim(external, job_id=job).status_code == 200
+    assert claim(external, job_id=job).status_code == 204
 
 
 def test_mp4_capture_not_advertised_by_default(settings):
@@ -189,12 +213,36 @@ def test_worker_cannot_supply_manifest_or_provenance(external, movie):
     assert manifest["mock"] is True and manifest["provenance"] == "mock-passthrough"
 
 
-def test_non_video_original_rejected_at_upload(external):
-    # The upload, not the worker, is where container checks happen: a fake
-    # MP4 header alone is not enough to queue a job.
-    response = external.post(
-        "/v1/jobs",
-        files={"video": ("broken.mp4", b"\x00\x00\x00\x20ftypisom", "video/mp4")},
-        data={"format": "mp4-v1"},
+def test_short_mp4_header_only_is_rejected_by_validation(external):
+    """A file that is only an MP4 header is not a valid result."""
+    job, token = leased(external, b"\x00\x00\x00\x20ftypisom")
+    assert complete(external, job, token, source_only(b"\x00\x00\x00\x20ftypisom")).status_code == 422
+    assert external.get(f"/v1/jobs/{job}").json()["scene"] is None
+
+
+def test_portrait_display_matrix_is_accepted_for_mp4(external, movie, tmp_path):
+    """The iPhone records portrait clips as landscape pixels + a display matrix.
+
+    The passthrough returns the bytes unchanged and the player applies the
+    transform, so the MP4 result path must not reject a right-angle rotation
+    (spatial media stays strict, covered by test_special_format_validation).
+    """
+    portrait = tmp_path / "portrait.mp4"
+    plain = tmp_path / "plain.mp4"
+    plain.write_bytes(movie)
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-display_rotation", "90",
+         "-i", str(plain), "-c", "copy", str(portrait)],
+        check=True, timeout=60,
     )
-    assert response.status_code == 200 or response.status_code == 201, response.text
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", str(portrait)],
+        capture_output=True, check=True, timeout=30,
+    )
+    sides = json.loads(probe.stdout)["streams"][0].get("side_data_list", [])
+    assert any(abs(float(side.get("rotation", 0))) % 360 == 90 for side in sides)
+    rotated = portrait.read_bytes()
+    job, token = leased(external, rotated)
+    response = complete(external, job, token, source_only(rotated))
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "ready"

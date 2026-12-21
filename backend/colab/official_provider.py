@@ -4,6 +4,7 @@ Wraps only existing CLI functions: create/status/attach go through
 ``public_runtime`` and ``official_drive_target``, which verify Google's receipt
 for the exact account, GPU and shape. Nothing here retries an allocation.
 """
+from runtime_pool import AllocationError
 
 
 class OfficialProvider:
@@ -33,10 +34,44 @@ class OfficialProvider:
         return dict(status='confirmed', runtime=target.runtime, endpoint=target.endpoint)
 
     def create(self, request_id, gpu, shape):
-        """One allocation POST for this exact persisted request id."""
+        """One allocation POST for this exact persisted request id.
+
+        The CLI prints its JSON result and may then exit nonzero, so the
+        printed payload and the exit status are captured as the result
+        instead of the function silently returning ``None``.
+        """
+        import contextlib
+        import io
+        import json
         _, public = self._modules()
-        return public.new_official(account=self.account, gpu=gpu, shape=shape,
-                                   request_id=request_id, create=True)
+        buffer = io.StringIO()
+        exit_status = None
+        with contextlib.redirect_stdout(buffer):
+            try:
+                public.new_official(account=self.account, gpu=gpu, shape=shape,
+                                    request_id=request_id, create=True)
+            except BaseException as error:  # typer.Exit derives from Exception
+                exit_status = getattr(error, 'exit_code', None)
+                if exit_status is None:
+                    exit_status = getattr(error, 'code', None)
+                if not isinstance(error, (SystemExit, Exception)):
+                    raise
+            else:
+                exit_status = 0
+        payload = None
+        for line in reversed(buffer.getvalue().splitlines()):
+            line = line.strip()
+            if line.startswith('{'):
+                try:
+                    payload = json.loads(line)
+                    break
+                except ValueError:
+                    continue
+        if payload is None:
+            return dict(status='unknown', reason=f'CLI exit {exit_status} without a JSON result')
+        result = dict(payload)
+        result['exit_status'] = exit_status
+        return result
 
     def attach(self, request_id, gpu, shape):
         from colab.commands import official_drive_target as official

@@ -20,7 +20,10 @@ final class NowayOnboardingStore {
 
     static let shared = NowayOnboardingStore()
     static let checkpointKey = "noway.onboarding.panorama.v1.checkpoint"
+    /// Developer setting: skip the guided walkthrough while testing.
+    static let disabledKey = "noway.onboarding.disabled"
     private(set) var step: Step
+    private(set) var isDisabled: Bool
     private(set) var clipName: String?
     private(set) var jobID: String?
     private(set) var showsProcessingHint = false
@@ -29,6 +32,7 @@ final class NowayOnboardingStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        isDisabled = defaults.bool(forKey: Self.disabledKey)
         let saved = defaults.string(forKey: Self.checkpointKey) ?? ""
         step = ["look", "explore"].contains(saved) ? .camera : Step(rawValue: saved) ?? .introduction
         clipName = defaults.string(forKey: Self.checkpointKey + ".clip")
@@ -39,7 +43,7 @@ final class NowayOnboardingStore {
         }
     }
 
-    var isActive: Bool { step.isActive }
+    var isActive: Bool { step.isActive && !isDisabled }
     var usesPanorama: Bool {
         [.introduction, .camera, .capture].contains(step)
     }
@@ -69,6 +73,10 @@ final class NowayOnboardingStore {
 
     func dismissProcessingHint() { showsProcessingHint = false }
     func dismissResultHint() { awaitsResultHint = false }
+    func setDisabled(_ disabled: Bool) {
+        isDisabled = disabled
+        defaults.set(disabled, forKey: Self.disabledKey)
+    }
     func restart() {
         showsProcessingHint = false
         awaitsResultHint = false

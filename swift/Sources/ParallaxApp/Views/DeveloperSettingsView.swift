@@ -137,16 +137,32 @@ struct DeveloperSettingsView: View {
     private var onboardingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(NowayLocalized("Onboarding"))
-            Button {
-                NowayOnboardingStore.shared.restart()
-                dismiss()
-            } label: {
-                Label(NowayLocalized("Replay onboarding"), systemImage: "view.3d")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: 44)
+            VStack(alignment: .leading, spacing: 0) {
+                Toggle(isOn: Binding(
+                    get: { NowayOnboardingStore.shared.isDisabled },
+                    set: { NowayOnboardingStore.shared.setDisabled($0) }
+                )) {
+                    Label(NowayLocalized("Disable onboarding"), systemImage: "view.3d")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("settings.disableOnboarding")
+                NowayText("Skips the guided walkthrough for testing. Turn it off to continue or replay onboarding.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                Divider()
+                Button {
+                    NowayOnboardingStore.shared.setDisabled(false)
+                    NowayOnboardingStore.shared.restart()
+                    dismiss()
+                } label: {
+                    rowLabel(NowayLocalized("Replay onboarding"), value: nil, systemImage: "arrow.counterclockwise")
+                }
+                .accessibilityIdentifier("settings.replayOnboarding")
             }
-            .buttonStyle(.glass)
-            .accessibilityIdentifier("settings.replayOnboarding")
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
         }
     }
 
@@ -227,7 +243,7 @@ struct DeveloperSettingsView: View {
                 } else if nudge.authorization == .notAsked {
                     Divider()
                     Button {
-                        Task { await nudge.requestAuthorizationIfNeeded() }
+                        Task { await nudge.requestAuthorizationIfNeeded(explicit: true) }
                     } label: {
                         rowLabel(NowayLocalized("Request access"), value: nil, systemImage: "bell")
                     }

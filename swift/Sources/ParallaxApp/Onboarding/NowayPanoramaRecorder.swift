@@ -11,6 +11,8 @@ final class NowayPanoramaRecorder: NSObject, ObservableObject {
     @Published private(set) var elapsed: TimeInterval = 0
     @Published private(set) var lastError: String?
     @Published private(set) var isReady = false
+    /// Counts discarded takes, so the screen can buzz once per discard.
+    @Published private(set) var discardedCount = 0
     let timing = ClipRecordingTiming.standard
     var isRecording: Bool { phase == .recording }
     var progress: Double { timing.progress(at: elapsed) }
@@ -58,6 +60,14 @@ final class NowayPanoramaRecorder: NSObject, ObservableObject {
 
     func endRecording() {
         guard isRecording else { return }
+        // Releasing before the minimum keeps no take at all: say so and buzz
+        // instead of exporting a clip that review would only throw away.
+        guard elapsed >= timing.minimum else {
+            interrupt()
+            lastError = "Clip discarded. Hold for at least \(Int(timing.minimum)) seconds."
+            discardedCount += 1
+            return
+        }
         requestedStop = true
         tick()
     }

@@ -50,6 +50,8 @@ final class ClipRecorderModel: NSObject, ObservableObject {
     @Published private(set) var elapsed: TimeInterval = 0
     @Published private(set) var setup: Setup = .checking
     @Published private(set) var lastError: String?
+    /// Counts discarded takes, so the screen can buzz once per discard.
+    @Published private(set) var discardedCount = 0
 
     /// Shared with the preview layer. AVFoundation objects are not Sendable,
     /// hence the explicit unsafe opt-out; the session queue above serialises
@@ -444,8 +446,9 @@ final class ClipRecorderModel: NSObject, ObservableObject {
             try? FileManager.default.removeItem(at: url)
             lastError = switch reason {
             case .emptyFile: "The clip came out empty."
-            case .tooShort: "Clip discarded. Hold for at least 3 seconds."
+            case .tooShort: "Clip discarded. Hold for at least \(Int(timing.minimum)) seconds."
             }
+            discardedCount += 1
             resetToIdle()
         }
     }

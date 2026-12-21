@@ -10,13 +10,16 @@ import simd
 struct NowayOnboardingSceneView: View {
     let videoURL: URL
     var recorder: NowayPanoramaRecorder? = nil
+    var playbackStart: CMTime = NowayPanoramaExport.loopStart
+    var isPaused = false
     var onReady: () -> Void = {}
     var onFailure: (String) -> Void = { _ in }
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        PanoramaCanvas(videoURL: videoURL, recorder: recorder, active: phase == .active,
+        PanoramaCanvas(videoURL: videoURL, recorder: recorder, playbackStart: playbackStart,
+                       active: phase == .active && !isPaused,
                        reduceMotion: reduceMotion, onReady: onReady, onFailure: onFailure)
             .background(.black)
             .accessibilityIdentifier("noway.onboarding.scene")
@@ -26,6 +29,7 @@ struct NowayOnboardingSceneView: View {
 private struct PanoramaCanvas: UIViewRepresentable {
     let videoURL: URL
     let recorder: NowayPanoramaRecorder?
+    let playbackStart: CMTime
     let active: Bool
     let reduceMotion: Bool
     let onReady: () -> Void
@@ -45,7 +49,8 @@ private struct PanoramaCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
-        context.coordinator.update(url: videoURL, recorder: recorder, active: active, reduceMotion: reduceMotion,
+        context.coordinator.update(url: videoURL, recorder: recorder, playbackStart: playbackStart,
+                                   active: active, reduceMotion: reduceMotion,
                                    onReady: onReady, onFailure: onFailure)
     }
 
@@ -69,6 +74,7 @@ private struct PanoramaCanvas: UIViewRepresentable {
         private var loopObserver: NSObjectProtocol?
         private var failureObserver: NSObjectProtocol?
         private var url: URL?
+        private var playbackStart = CMTime.zero
         private var active = false
         private var reduceMotion = false
         private var reference: simd_quatf?
@@ -113,6 +119,7 @@ private struct PanoramaCanvas: UIViewRepresentable {
             camera.camera?.fieldOfView = 75
             camera.camera?.zNear = 0.01
             camera.camera?.zFar = 20
+            orient()
             scene.rootNode.addChildNode(camera)
             view.scene = scene
             view.pointOfView = camera
@@ -120,12 +127,12 @@ private struct PanoramaCanvas: UIViewRepresentable {
             view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
         }
 
-        func update(url: URL, recorder: NowayPanoramaRecorder?, active: Bool, reduceMotion: Bool,
+        func update(url: URL, recorder: NowayPanoramaRecorder?, playbackStart: CMTime, active: Bool, reduceMotion: Bool,
                     onReady: @escaping () -> Void, onFailure: @escaping (String) -> Void) {
             self.onReady = onReady
             self.onFailure = onFailure
             self.recorder = recorder
-            let changed = self.url != url
+            let changed = self.url != url || self.playbackStart != playbackStart
             let activityChanged = self.active != active
             let motionChanged = self.reduceMotion != reduceMotion
             self.reduceMotion = reduceMotion
@@ -136,7 +143,8 @@ private struct PanoramaCanvas: UIViewRepresentable {
             if changed {
                 unload()
                 self.url = url
-                load(url)
+                self.playbackStart = playbackStart
+                load(url, playbackStart: playbackStart)
             }
             attachRecorder()
             guard changed || activityChanged || motionChanged else { return }
@@ -159,7 +167,7 @@ private struct PanoramaCanvas: UIViewRepresentable {
             }
         }
 
-        private func load(_ url: URL) {
+        private func load(_ url: URL, playbackStart: CMTime) {
             generation += 1
             let token = generation
             view?.delegate = self
@@ -173,10 +181,11 @@ private struct PanoramaCanvas: UIViewRepresentable {
             let player = AVPlayer(playerItem: item)
             player.isMuted = true
             player.actionAtItemEnd = .pause
-            Task { @MainActor [weak self, weak player] in
-                guard let self, let player, self.generation == token else { return }
-                await player.seek(to: NowayPanoramaExport.loopStart,
-                                  toleranceBefore: .zero, toleranceAfter: .zero)
+            if playbackStart > .zero {
+                Task { @MainActor [weak self, weak player] in
+                    guard let self, let player, self.generation == token else { return }
+                    await player.seek(to: playbackStart, toleranceBefore: .zero, toleranceAfter: .zero)
+                }
             }
             self.player = player
             material.diffuse.contents = player
@@ -195,7 +204,7 @@ private struct PanoramaCanvas: UIViewRepresentable {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == token else { return }
-                    await self.player?.seek(to: NowayPanoramaExport.loopStart, toleranceBefore: .zero, toleranceAfter: .zero)
+                    await self.player?.seek(to: playbackStart, toleranceBefore: .zero, toleranceAfter: .zero)
                     guard self.generation == token, self.active else { return }
                     self.player?.play()
                 }

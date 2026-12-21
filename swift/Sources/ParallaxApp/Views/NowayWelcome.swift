@@ -7,6 +7,7 @@ import MetalKit
 
 struct NowayWelcome: View {
     @AppStorage(NowayPreferences.Key.haptics) private var hapticsEnabled = true
+    @AppStorage(NowayLanguage.preferenceKey) private var languageRaw = NowayLanguage.system.rawValue
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var isLaunching = true
@@ -18,8 +19,14 @@ struct NowayWelcome: View {
         NowayAppleAccount.shared.privateLibraryState == .ready
     }
 
+    /// Stored choice resolved against the device language, like Settings.
+    private var effectiveLanguage: NowayLanguage {
+        let choice = NowayLanguage(rawValue: languageRaw) ?? .system
+        return choice == .system ? NowayLanguage.current : choice
+    }
+
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topTrailing) {
             if mayEnterGallery {
                 NowayGallery()
                     // Tear down any mounted player, selection or job sheet when
@@ -27,6 +34,11 @@ struct NowayWelcome: View {
                     .id(NowayAppleAccount.shared.privateResultBinding?.epoch)
             } else {
                 welcome
+            }
+            if !isLaunching && !mayEnterGallery {
+                languageMenu
+                    .padding(.top, 8)
+                    .padding(.trailing, 18)
             }
             if isLaunching {
                 NowayLoader()
@@ -59,6 +71,27 @@ struct NowayWelcome: View {
 
     private var ink: Color { scheme == .dark ? .white : .black }
     private var paper: Color { scheme == .dark ? .black : .white }
+
+    /// Switches the interface language before signing in.
+    private var languageMenu: some View {
+        Menu {
+            Picker(selection: $languageRaw) {
+                ForEach(NowayLanguage.available) { language in
+                    Text(language.nativeName).tag(language.rawValue)
+                }
+            } label: {
+                Text(NowayLocalized("Language"))
+            }
+        } label: {
+            Text(effectiveLanguage.rawValue.uppercased())
+                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                .frame(minWidth: 20, minHeight: 24)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .accessibilityLabel(NowayLocalized("Language"))
+        .accessibilityIdentifier("noway.welcome.language")
+    }
 
     private var welcome: some View {
         VStack(spacing: 16) {

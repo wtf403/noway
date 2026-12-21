@@ -52,6 +52,9 @@ struct NowayMemory: Identifiable, Sendable {
     var isSample = false
     /// True when a processing service produced the scene as a mock.
     var isMock = false
+    /// True when the server marked the result mock, even for a private
+    /// passthrough movie that is otherwise shown as the person's own clip.
+    var isMockResult = false
     var isPrivatePassthrough = false
     /// Stable identity for favorites, set by the initializers.
     var key = ""
@@ -59,6 +62,9 @@ struct NowayMemory: Identifiable, Sendable {
     /// until then, and never shown in the gallery.
     var caption = ""
     var number: String { depth?.id ?? splat?.id ?? video.deletingPathExtension().lastPathComponent }
+    /// The place shown on the video, or "Unknown" when none is known, so a
+    /// clip never claims a location it does not have.
+    var locationLabel: String { city.isEmpty ? NowayLocalized("Unknown") : city }
     /// Key for favorites: the scene's own identity, never a bare
     /// sample number that different scenes can share.
     var stableKey: String { key.isEmpty ? video.absoluteString : key }
@@ -212,6 +218,7 @@ extension NowayMemory {
         city = scene.city
         isPrivatePassthrough = scene.isPrivatePassthrough
         isMock = scene.isMock && !scene.isPrivatePassthrough
+        isMockResult = scene.isMock
         caption = scene.caption
         key = scene.stableKey
         owner = scene.owner
@@ -268,6 +275,8 @@ struct NowayGallery: View {
     @State private var showProcessing = false
     /// The newest finished scene, offered for sharing once processing ends.
     @State private var shareAfterProcessing: NowayMemory?
+    /// The clip to open once the finished-clip sheet has dismissed.
+    @State private var openAfterProcessing: NowayMemory?
     /// The last completion already handled, so one finish is offered once.
     @State private var handledCompletion: String?
     @State private var camera = false
@@ -276,6 +285,9 @@ struct NowayGallery: View {
     /// Prepares the camera while the bottom pull reveals it, so opening does
     /// not start from a cold session. Recording still starts in the recorder.
     @State private var cameraPrewarm: ClipRecorderModel?
+    /// Keeps the position warm while the camera is open, so the place screen
+    /// that follows opens on a known spot instead of spinning for a cold fix.
+    @State private var placementLocation = NowayUserLocation()
     /// Whether the finger-tracked bottom pull is running, and the screen
     /// height the commit threshold is measured against.
     @Environment(\.scenePhase) private var homeScenePhase
@@ -654,7 +666,7 @@ struct NowayGallery: View {
             hasOwnScene: store.scenes.contains {
                 $0.isMine && (!$0.owner.isEmpty || (!$0.isMock && !$0.id.hasPrefix("sample-")))
             },
-            hasUnfinishedJob: store.isSubmitting || store.jobs.contains(where: \.isActive),
+            hasUnfinishedJob: store.jobs.contains(where: \.isActive),
             needsAttention: store.jobs.contains(where: \.needsAttention),
             hasJobHistory: !store.jobs.isEmpty,
             hasSavedCapture: latestLocalCapture != nil,
@@ -995,15 +1007,22 @@ struct NowayGallery: View {
                 pendingSavedClip = SavedClip(url: url)
                 camera = false
             }
-            .onAppear { cameraPrewarm = nil }
+            .onAppear {
+                cameraPrewarm = nil
+                // Only granted access is used: no prompt while the camera
+                // is up, and the fix is ready by the time a take is saved.
+                placementLocation.prewarm()
+            }
             .preferredColorScheme(.dark)
         }
         .sheet(item: $savedClip) { saved in
             ClipPlacementView(clipURL: saved.url, store: store,
+                              userLocation: placementLocation,
                               onboarding: onboarding.isTutorialClip(saved.url) ? onboarding : nil,
                               onSubmitted: { jobID in onboarding.submitted(clip: saved.url, jobID: jobID) }) {
                 if unsubmittedCaptureName == saved.url.lastPathComponent { setDraftName("") }
             }
+                .onDisappear { placementLocation.stop() }
                 .presentationBackground(.clear)
         }
         .modifier(RemovalConfirmation(target: $contextRemoval) { target in
@@ -1017,8 +1036,13 @@ struct NowayGallery: View {
                 .presentationContentInteraction(.scrolls)
                 .presentationBackground(.thinMaterial)
         }
-        .sheet(item: $shareAfterProcessing) { memory in
-            NowayShareProcessedSheet(memory: memory)
+        .sheet(item: $shareAfterProcessing, onDismiss: {
+            guard let memory = openAfterProcessing else { return }
+            openAfterProcessing = nil
+            mapOpenedMemoryID = nil
+            opened = memory
+        }) { memory in
+            NowayShareProcessedSheet(memory: memory) { openAfterProcessing = memory }
                 .presentationDetents([.height(320)])
                 .presentationBackground(.thinMaterial)
                 .preferredColorScheme(.dark)
@@ -1066,6 +1090,12 @@ struct NowayGallery: View {
             applyLaunchRouteIfNeeded()
             #endif
             await store.syncVisibly()
+        }
+        // A job can finish while the app is in the background (a worker
+        // publishes the result after the person leaves). Re-sync on return so
+        // the gallery shows the ready clip without a relaunch or a pull.
+        .onChange(of: homeScenePhase) { _, phase in
+            if phase == .active { syncWithServer() }
         }
         .task(id: loadMockVideos) {
             if loadMockVideos {
@@ -1295,18 +1325,16 @@ struct NowayGallery: View {
                 .nowayTiltParallax(enabled: homeMediaActive)
                 .frame(height: max(0, height - 2 * rim))
                 .overlay(alignment: .bottomLeading) {
-                        if !memory.city.isEmpty {
-                            HStack(spacing: 3) {
-                                Image(systemName: "mappin.and.ellipse")
-                                Text(memory.city)
-                            }
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(.black.opacity(0.55), in: .capsule)
-                            .padding(7)
+                        HStack(spacing: 3) {
+                            Image(systemName: "mappin.and.ellipse")
+                            Text(memory.locationLabel)
                         }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.55), in: .capsule)
+                        .padding(7)
                     }
                 .nowayGlassFace(cornerRadius: 24, width: rim, highlight: 0.8)
                 .frame(height: height)
@@ -1351,26 +1379,26 @@ struct NowayGallery: View {
     private var header: some View {
         let notice = screen == .gallery ? processingNotice : nil
         return VStack(spacing: 0) {
-            ZStack {
+            if searching {
                 HStack(spacing: 9) {
                     searchButton
-                    if searching {
-                        TextField(NowayLocalized("Search videos, dates or titles"), text: $query)
-                            .focused($searchFocused)
-                            .submitLabel(.search)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .glassEffect(.regular, in: .capsule)
-                            .transition(.blurReplace)
-                    } else {
-                        Spacer()
-                        settingsButton
-                    }
+                    TextField(NowayLocalized("Search videos, dates or titles"), text: $query)
+                        .focused($searchFocused)
+                        .submitLabel(.search)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .glassEffect(.regular, in: .capsule)
+                        .transition(.blurReplace)
                 }
-                if !searching {
+            } else {
+                // The glass controls stay in the header's corners; only the
+                // title block between them moves with its words.
+                HStack(spacing: 9) {
+                    searchButton
+                    Spacer(minLength: 0)
                     title(notice)
-                        // The center can be tapped without covering the two glass controls.
-                        .padding(.horizontal, 48)
+                    Spacer(minLength: 0)
+                    settingsButton
                 }
             }
             if screen == .gallery && !searching {
@@ -1609,18 +1637,16 @@ struct NowayGallery: View {
                             removal: removalTarget(for: memory)) {
             ZStack(alignment: .bottomLeading) {
                 heroMedia(memory, playsVideo: playsVideo, tracksMotion: tracksMotion, holding: holding)
-                if !memory.city.isEmpty {
-                    HStack(spacing: 3) {
-                        Image(systemName: "mappin.and.ellipse")
-                        Text(memory.city)
-                    }
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.55), in: .capsule)
-                        .padding(9)
+                HStack(spacing: 3) {
+                    Image(systemName: "mappin.and.ellipse")
+                    Text(memory.locationLabel)
                 }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.55), in: .capsule)
+                    .padding(9)
             }
             .frame(width: max(0, size.width - 2 * rim), height: max(0, size.height - 2 * rim))
             .nowayGlassFace(cornerRadius: cornerRadius, width: rim)
@@ -2232,12 +2258,11 @@ private struct NowayLiftGlassPlate<Content: View>: View {
 }
 
 private struct GalleryProcessingNotice: Equatable {
-    enum Kind: Equatable { case sync, upload, active, transfer, failed }
+    enum Kind: Equatable { case sync, active, transfer, failed }
     // Keep the visible status short; the sheet and VoiceOver retain stage detail.
     var headline: String {
         switch kind {
         case .sync, .transfer: "Syncing"
-        case .upload: "Uploading clip"
         case .active: "Running"
         case .failed: "Error"
         }
@@ -2245,13 +2270,12 @@ private struct GalleryProcessingNotice: Equatable {
 
     @MainActor
     static func current(in store: NowayProcessingStore) -> Self? {
-        resolve(isSubmitting: store.isSubmitting, uploadFraction: store.submissionProgress,
-                isSyncing: store.isSyncing, jobs: store.jobs)
+        resolve(isSyncing: store.isSyncing, jobs: store.jobs)
     }
 
-    static func resolve(isSubmitting: Bool, uploadFraction: Double?,
-                        isSyncing: Bool, jobs: [NowayProcessingJob]) -> Self? {
-        if isSubmitting { return Self(kind: .upload, label: "Uploading clip", fraction: uploadFraction) }
+    static func resolve(isSyncing: Bool, jobs: [NowayProcessingJob]) -> Self? {
+        // Sending a clip is not a state of its own: its job appears when the
+        // server accepts it, so no transient upload step is shown.
         // A manual/launch sync must be visible even when the last server snapshot
         // left a job queued. On completion report the latest job, not a timer.
         if isSyncing { return Self(kind: .sync, label: "Syncing", fraction: nil) }
@@ -2272,7 +2296,7 @@ private struct GalleryProcessingNotice: Equatable {
     let fraction: Double?
     var offersJobSheet: Bool { kind == .active }
     var measuredFraction: Double? {
-        guard kind == .active || kind == .upload, let fraction,
+        guard kind == .active, let fraction,
               fraction.isFinite, (0...1).contains(fraction) else { return nil }
         return fraction
     }
@@ -2306,144 +2330,98 @@ private struct GalleryHeaderTitle<Mark: View>: View {
     let reduceMotion: Bool
     @ViewBuilder let mark: () -> Mark
 
-    /// Every notice keeps a sign in the wordmark's slot, so the header holds
-    /// one footprint and the mark changes with the status instead of vanishing.
-    private var status: GalleryStatusMark? {
-        notice.map { GalleryStatusMark(kind: $0.kind) }
-    }
+    /// The same gap on both sides of the words, whatever they say.
+    private static var gap: CGFloat { 8 }
+
+    /// While a notice is showing, the title alternates between the app name and
+    /// the status every few seconds, so the wordmark and the work share the row.
+    @State private var showingStatus = false
+    private static var statusPeriod: Duration { .seconds(5) }
 
     private var swap: Animation? {
         reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.36, extraBounce: 0.04)
     }
 
-    private var titleTransition: AnyTransition {
-        reduceMotion ? .opacity : AnyTransition(.blurReplace).combined(with: .opacity)
+    /// A failure is not a running state: the title stays "Noway" and the
+    /// chevron turns red, so the header never alternates away from the name.
+    private var isFailed: Bool { notice?.kind == .failed }
+
+    /// The first half of each period shows the name, the second the status, so
+    /// a running job reads as "Noway … Running … Noway … Running".
+    private var showingStatusNow: Bool {
+        notice != nil && !isFailed && showingStatus
     }
 
     var body: some View {
         VStack(spacing: 1) {
-            HStack(spacing: 6) {
-                GalleryHeaderMark(status: status, reduceMotion: reduceMotion) { mark() }
-                if let notice {
-                    Text(NowayLocalized(notice.headline))
-                        .id(notice.headline)
-                        .foregroundStyle(notice.kind == .failed ? Color.red : Color.primary)
-                        .transition(titleTransition)
-                } else {
-                    Text("Noway")
-                        .transition(titleTransition)
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+            // Mark, words and chevron are one block: nothing is pinned to the
+            // header's edges, and the gap never depends on the text length.
+            HStack(spacing: Self.gap) {
+                mark().frame(width: 26, height: 26).accessibilityHidden(true)
+                title
+                // A failure replaces the disclosure chevron with a red warning,
+                // so the header shows the error without naming it.
+                Image(systemName: isFailed ? "exclamationmark.circle.fill" : "chevron.down")
+                    .font(.system(size: isFailed ? 12 : 10, weight: .semibold))
+                    .foregroundStyle(isFailed ? Color.red : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
                     .accessibilityHidden(true)
             }
             .font(.system(size: 25, weight: .heavy, design: .monospaced))
             .tracking(-1.3)
             .lineLimit(1)
             .minimumScaleFactor(0.55)
-            .frame(maxWidth: .infinity)
             .frame(height: 30)
-            if let date {
-                Text(date, format: .dateTime.month(.wide).day().year())
+            if reservesDate || date != nil {
+                // Holds the date's line, not its width: a long date must not
+                // stretch the block and push the icons away from the words.
+                Text(verbatim: " ")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: date)
-            } else if reservesDate {
-                Text(verbatim: " ").font(.caption).accessibilityHidden(true)
+                    .accessibilityHidden(true)
+                    .overlay { dateText }
             }
         }
-        .animation(swap, value: notice?.headline)
+        .animation(swap, value: showingStatusNow)
         .opacity(GalleryHeaderScroll.titleOpacity(scroll))
-    }
-}
-
-/// The signs the header can show in the wordmark's slot. Each state has its
-/// own shape, so a refresh, real work, a download and a failure read apart at a
-/// glance instead of only through the text beside them.
-private enum GalleryStatusMark: CaseIterable, Identifiable {
-    case syncing, uploading, running, transferring, failed
-
-    init(kind: GalleryProcessingNotice.Kind) {
-        switch kind {
-        case .sync: self = .syncing
-        case .upload: self = .uploading
-        case .active: self = .running
-        case .transfer: self = .transferring
-        case .failed: self = .failed
-        }
-    }
-
-    var id: Self { self }
-
-    var symbol: String {
-        switch self {
-        case .syncing: "arrow.triangle.2.circlepath"
-        case .uploading: "arrow.up.circle"
-        case .running: "cube.transparent"
-        case .transferring: "arrow.down.circle"
-        case .failed: "exclamationmark.triangle.fill"
-        }
-    }
-
-    /// Red only for a real failure; work in progress inherits the title ink,
-    /// matching the monochrome header and the red progress bar.
-    var tint: Color { self == .failed ? .red : .primary }
-}
-
-/// The leading sign of the title. The waymark keeps its slot and hands it to a
-/// status sign. Every sign is a layer whose opacity follows the status, so a
-/// change is a crossfade through the same 26-point frame, never a reflow.
-private struct GalleryHeaderMark<Mark: View>: View {
-    let status: GalleryStatusMark?
-    let reduceMotion: Bool
-    @ViewBuilder let waymark: () -> Mark
-
-    private var swap: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.36, extraBounce: 0.08)
-    }
-
-    var body: some View {
-        ZStack {
-            waymark()
-                .opacity(status == nil ? 1 : 0)
-                .scaleEffect(status == nil ? 1 : 0.5)
-                .blur(radius: status == nil || reduceMotion ? 0 : 2)
-                .animation(swap, value: status == nil)
-            ForEach(GalleryStatusMark.allCases) { sign in
-                signLayer(sign, shown: sign == status)
+        .task(id: notice?.headline) {
+            guard notice != nil, !isFailed else {
+                showingStatus = false
+                return
+            }
+            // Show the status the moment work starts, so a refresh is never
+            // hidden behind the wordmark for the first half period.
+            showingStatus = true
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.statusPeriod / 2)
+                guard !Task.isCancelled else { return }
+                showingStatus.toggle()
             }
         }
-        .frame(width: 26, height: 26)
-        .accessibilityHidden(true)
     }
 
-    /// Motion belongs to the sign that is actually showing: the refresh arrows
-    /// turn, running work pulses, and a failure wiggles once as it appears.
+    /// One text whose width follows what it says, so the icons stay beside the
+    /// words instead of at fixed positions.
+    private var title: some View {
+        Text(titleText)
+            .contentTransition(reduceMotion ? .opacity : .interpolate)
+    }
+
+    private var titleText: String {
+        guard showingStatusNow, let notice else { return "Noway" }
+        return NowayLocalized(notice.headline)
+    }
+
     @ViewBuilder
-    private func signLayer(_ sign: GalleryStatusMark, shown: Bool) -> some View {
-        let moving = shown && !reduceMotion
-        Group {
-            switch sign {
-            case .syncing:
-                glyph(sign).symbolEffect(.rotate, isActive: moving)
-            case .uploading, .running, .transferring:
-                glyph(sign).symbolEffect(.pulse, options: .repeating, isActive: moving)
-            case .failed:
-                glyph(sign).symbolEffect(.wiggle, value: shown)
-            }
+    private var dateText: some View {
+        if let date {
+            Text(date, format: .dateTime.month(.wide).day().year())
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: date)
         }
-        .opacity(shown ? 1 : 0)
-        .scaleEffect(shown ? 1 : 0.5)
-        .animation(swap, value: shown)
-    }
-
-    private func glyph(_ sign: GalleryStatusMark) -> some View {
-        Image(systemName: sign.symbol)
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(sign.tint)
     }
 }
 
@@ -2501,8 +2479,10 @@ private struct GalleryHeaderProgressSlot: View {
             Color.clear
                 .frame(height: 5)
                 .overlay {
-                    if let visibleNotice {
-                        NowayProgressBar(fraction: visibleNotice.measuredFraction, failed: visibleNotice.kind == .failed)
+                    // A failure has no progress to report; the header shows it
+                    // through the red chevron instead of a bar.
+                    if let visibleNotice, visibleNotice.kind != .failed {
+                        NowayProgressBar(fraction: visibleNotice.measuredFraction)
                     }
                 }
         }
@@ -2538,7 +2518,6 @@ private struct NowayNoticePoster: View {
 
 private struct NowayProgressBar: View {
     let fraction: Double?
-    let failed: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -2559,10 +2538,7 @@ private struct NowayProgressBar: View {
             let width = geometry.size.width
             ZStack(alignment: .leading) {
                 Capsule().fill(track)
-                if failed {
-                    Capsule().fill(.red)
-                        .frame(width: 44)
-                } else if let fraction {
+                if let fraction {
                     Capsule().fill(fill)
                         .frame(width: width * CGFloat(fraction))
                         .animation(reduceMotion ? nil : .linear(duration: 0.1), value: fraction)
@@ -3563,6 +3539,13 @@ private struct NowayViewer: View {
         NowayCityOverrides.decode(cityOverrideData)[memory.stableKey] ?? memory.city
     }
 
+    /// What the viewer's header says under the clip: its chosen or known
+    /// place, or "Unknown" instead of hiding the line.
+    private func locationLabel(for memory: NowayMemory) -> String {
+        let city = city(for: memory)
+        return city.isEmpty ? NowayLocalized("Unknown") : city
+    }
+
     private func toggleMute() {
         isMuted.toggle()
     }
@@ -3640,14 +3623,12 @@ private struct NowayViewer: View {
             .overlay(alignment: .top) {
                 if let memory = memories.first(where: { $0.id == selection }) {
                     VStack(spacing: 2) {
-                        if !city(for: memory).isEmpty {
-                            HStack(spacing: 3) {
-                                Image(systemName: "mappin.and.ellipse")
-                                    .font(.caption2)
-                                Text(city(for: memory))
-                            }
-                            .font(.subheadline.weight(.semibold))
+                        HStack(spacing: 3) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.caption2)
+                            Text(locationLabel(for: memory))
                         }
+                        .font(.subheadline.weight(.semibold))
                         if let captureDate = memory.captureDate {
                             Text(captureDate, format: .dateTime.month(.wide).day().year()).font(.caption)
                         }
@@ -3675,18 +3656,8 @@ private struct NowayViewer: View {
             .overlay(alignment: .topTrailing) {
                 if let memory = memories.first(where: { $0.id == selection }) {
                     HStack(spacing: 10) {
-                        // A processed memory gets a direct share button; samples
-                        // keep it inside the menu since they are not the
-                        // person's own footage.
-                        if !memory.isSample {
-                            ShareLink(item: memory.video) {
-                                Image(systemName: "square.and.arrow.up").frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.circle)
-                            .accessibilityLabel(NowayLocalized("Share video"))
-                            .accessibilityIdentifier("noway.viewer.share")
-                        }
+                        // One share action only, inside the menu, so the top
+                        // bar never shows the same icon twice.
                         Menu {
                             let favorited = favorites.contains(memory.stableKey)
                             Button {
@@ -3753,15 +3724,17 @@ private struct NowayViewer: View {
                 Button(NowayLocalized("OK"), role: .cancel) { }
             } message: { notice in Text(notice.message) }
             .overlay(alignment: .bottomTrailing) {
-                if let memory = memories.first(where: { $0.id == selection }), memory.isMock {
-                    NowayText("Mock scene")
+                if let memory = memories.first(where: { $0.id == selection }), memory.isMockResult {
+                    NowayText(memory.isPrivatePassthrough ? "Mock MP4" : "Mock scene")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.55), in: .capsule)
                         .padding(18)
-                        .accessibilityLabel(NowayLocalized("Mock scene from the local sample server"))
+                        .accessibilityLabel(memory.isPrivatePassthrough
+                            ? NowayLocalized("Mock MP4: the original video passed through without spatial processing")
+                            : NowayLocalized("Mock scene from the local sample server"))
                 }
             }
             .preferredColorScheme(.dark)
@@ -4458,10 +4431,11 @@ private struct SavedClip: Identifiable {
     var id: String { url.absoluteString }
 }
 
-/// Offered once a processed clip is ready: share the finished video or keep
-/// it in the gallery. Nothing is shared unless the person taps Share.
+/// Offered once a processed clip is ready: open the finished video in the
+/// viewer, where it can be watched or shared.
 private struct NowayShareProcessedSheet: View {
     let memory: NowayMemory
+    let onOpen: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -4474,14 +4448,12 @@ private struct NowayShareProcessedSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     NowayText("Your clip is ready")
                         .font(.headline)
-                    if !memory.city.isEmpty {
-                        HStack(spacing: 3) {
-                            Image(systemName: "mappin.and.ellipse")
-                            Text(memory.city)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 3) {
+                        Image(systemName: "mappin.and.ellipse")
+                        Text(memory.locationLabel)
                     }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     if let captureDate = memory.captureDate {
                         Text(captureDate, format: .dateTime.month(.wide).day().year())
                             .font(.caption).foregroundStyle(.secondary)
@@ -4490,29 +4462,24 @@ private struct NowayShareProcessedSheet: View {
                 Spacer(minLength: 0)
             }
 
-            NowayText("Processing finished. You can share the video now or find it in your gallery.")
+            NowayText("Processing finished. The clip is in your gallery.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 10) {
-                Button(NowayLocalized("Keep in gallery")) { dismiss() }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
-
-                Spacer(minLength: 0)
-
-                ShareLink(item: memory.video) {
-                    Label(NowayLocalized("Share video"), systemImage: "square.and.arrow.up")
-                        .font(.body.weight(.semibold))
-                        .padding(.horizontal, 8)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.capsule)
-                .tint(.gray)
-                .foregroundStyle(.white)
-                .accessibilityIdentifier("noway.share.processed")
+            Button {
+                dismiss()
+                onOpen()
+            } label: {
+                NowayText("Open")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .tint(.gray)
+            .foregroundStyle(.white)
+            .accessibilityIdentifier("noway.open.processed")
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -4623,11 +4590,8 @@ private struct NowayProcessingSheet: View {
         if status == .sync {
             syncSummary("Syncing", detail: "Refreshing scenes",
                         icon: "arrow.triangle.2.circlepath", identifier: "noway.processing.loading")
-        } else if status == .upload {
-            syncSummary("Uploading clip", detail: nil, icon: "arrow.up.circle",
-                        identifier: "noway.processing.submitting")
         }
-        if jobs.isEmpty && status != .sync && status != .upload {
+        if jobs.isEmpty && status != .sync {
             ContentUnavailableView(NowayLocalized("No clips yet"), systemImage: "arrow.triangle.2.circlepath",
                                    description: NowayText("Recorded clips appear here while they are prepared."))
         } else if !jobs.isEmpty {
@@ -4683,8 +4647,73 @@ private struct NowayProcessingJobCard: View {
     let height: CGFloat
     var open: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(NowayPreferences.Key.haptics) private var hapticsEnabled = true
+    @State private var isWorking = false
+    /// The outcome of the last swipe, so a refused request still buzzes.
+    @State private var lastOutcome: Bool?
+    /// Distance the card is pulled to the right, revealed during the drag.
+    @State private var offset: CGFloat = 0
+    /// How far a full swipe must travel to run the action on release.
+    private let fullSwipeDistance: CGFloat = 150
 
     var body: some View {
+        ZStack(alignment: .leading) {
+            swipeBackground
+            card
+                .offset(x: offset)
+                .gesture(swipeGesture)
+        }
+        .clipShape(.rect(cornerRadius: 18))
+        // The sheet is a plain ScrollView, not a List, so the native
+        // `swipeActions` modifier is ignored here: the card owns its drag.
+        // Left to right is the only direction it accepts, so vertical
+        // scrolling keeps working.
+        .accessibilityAction(named: NowayLocalized(swipeTitle)) { perform() }
+            .sensoryFeedback(.success, trigger: lastOutcome) { _, outcome in
+                hapticsEnabled && outcome == true
+            }
+            .sensoryFeedback(.error, trigger: lastOutcome) { _, outcome in
+                hapticsEnabled && outcome == false
+            }
+    }
+
+    /// The action revealed under the card while it is pulled right.
+    private var swipeBackground: some View {
+        HStack(spacing: 8) {
+            Image(systemName: swipeIcon)
+                .font(.subheadline.weight(.semibold))
+            NowayText(swipeTitle)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background((job.isActive ? Color.orange : Color.red).opacity(0.85))
+        .opacity(min(1, Double(offset) / 60))
+        .accessibilityHidden(true)
+    }
+
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                // Only a clearly horizontal pull moves the card; a vertical
+                // drag is left to the sheet's scroll view.
+                guard abs(value.translation.width) > abs(value.translation.height),
+                      !isWorking else { return }
+                offset = min(fullSwipeDistance + 30, max(0, value.translation.width))
+            }
+            .onEnded { value in
+                guard offset > 0 else { return }
+                let travelled = min(fullSwipeDistance + 30, max(0, value.translation.width))
+                let commits = travelled >= fullSwipeDistance && !isWorking
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { offset = 0 }
+                if commits { perform() }
+            }
+    }
+
+    private var card: some View {
         Group {
             if job.isReady {
                 Button(action: open) { content }
@@ -4698,10 +4727,56 @@ private struct NowayProcessingJobCard: View {
         .padding(12)
         .frame(maxWidth: .infinity)
         .frame(height: height, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+        .background(background, in: .rect(cornerRadius: 18))
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .overlay { attentionOutline }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("noway.processing.job")
+    }
+
+    @ViewBuilder
+    private var attentionOutline: some View {
+        // A failure is a state of the whole card, not only of its text:
+        // the outline turns red so it reads at a glance in the stack.
+        if job.needsAttention {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.red.opacity(0.7), lineWidth: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var swipeTitle: String {
+        job.isActive ? "Cancel" : "Delete"
+    }
+
+    private var swipeIcon: String {
+        job.isActive ? "xmark.circle" : "trash"
+    }
+
+    /// One swipe, one request: the card stays busy until the store answers.
+    private func perform() {
+        guard !isWorking else { return }
+        isWorking = true
+        lastOutcome = nil
+        Task { @MainActor in
+            defer { isWorking = false }
+            if job.isActive {
+                await store.cancel(jobID: job.id)
+                // A connection loss leaves the job active-looking, so it is
+                // reported as a failure rather than a stopped run.
+                let status = store.jobs.first(where: { $0.id == job.id })?.status
+                lastOutcome = status == "cancelled" || status == "downloadFailed"
+            } else {
+                lastOutcome = await store.remove(jobID: job.id)
+            }
+        }
+    }
+
+    private var background: Color {
+        job.needsAttention
+            ? Color.red.opacity(0.12)
+            : Color(uiColor: .secondarySystemGroupedBackground)
     }
 
     private var content: some View {
@@ -4714,6 +4789,7 @@ private struct NowayProcessingJobCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(NowayLocalized(statusTitle))
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(job.needsAttention ? Color.red : Color.primary)
                         .lineLimit(2)
                     if let subtitle = errorSubtitle {
                         Text(NowayLocalized(subtitle))
@@ -4736,14 +4812,15 @@ private struct NowayProcessingJobCard: View {
                         .accessibilityLabel(NowayLocalized(job.presentation.label))
                         .accessibilityIdentifier("noway.processing.stage.loader")
                 } else if job.needsAttention {
-                    Button(NowayLocalized("Retry"), systemImage: "arrow.clockwise") {
+                    Button {
                         Task { await store.retry(jobID: job.id) }
+                    } label: {
+                        Text(NowayLocalized("Retry"))
+                            .font(.caption.weight(.semibold))
                     }
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: 13, weight: .semibold))
-                    .controlSize(.mini)
                     .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("noway.processing.retry")
                 } else if job.isReady {

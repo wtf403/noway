@@ -8,10 +8,13 @@ from pathlib import Path
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 import cli_worker
+
+CLIP_BYTES = (Path(__file__).resolve().parents[2] / 'outputs/video-orchestration/normalized-smoke/source.mp4').read_bytes()
 
 
 class ControllerTests(unittest.TestCase):
@@ -28,6 +31,10 @@ class ControllerTests(unittest.TestCase):
 
     def test_archive_has_complete_minimal_converter(self):
         repo = Path(__file__).resolve().parents[2]
+        if not (repo / 'swift/Scripts/build-video-depth.py').is_file():
+            # Spatial sources live outside this checkout; skip rather than
+            # report a false failure. Mock MP4 never needs them.
+            self.skipTest('spatial converter sources are not present in this checkout')
         payload = base64.b64decode(cli_worker.archive_source(repo))
         with tarfile.open(fileobj=io.BytesIO(payload), mode='r:gz') as archive:
             names = archive.getnames()
@@ -281,6 +288,137 @@ class ControllerTests(unittest.TestCase):
             self.assertNotIn('fixture@example.test', saved)
 
 
+    def test_idle_claim_allocates_nothing(self):
+        """204 means no runtime is requested at all."""
+        with tempfile.TemporaryDirectory() as tmp:
+            token = Path(tmp) / 'secret'
+            token.write_text('fixture')
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                                      method='vda-small', mock_mp4=True, expected_job_id='job-9')
+            allocation = Mock(side_effect=AssertionError('must not allocate on 204'))
+            args.allocation, args.provider, args.keep_runtime = allocation, Mock(), False
+            client = MagicMock(headers={})
+            client.request.return_value = Mock(status_code=204)
+            with patch('cli_worker.requests.Session', return_value=client):
+                self.assertEqual(cli_worker.run_one(args), {'status': 'idle'})
+            allocation.assert_not_called()
+
+    def test_allocation_happens_only_after_successful_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                                      method='vda-small', mock_mp4=True, expected_job_id='job-10',
+                                      evidence=root / 'evidence', provider=Mock(), keep_runtime=False,
+                                      heartbeat_seconds=0.01, passthrough=True, gpu='T4',
+                                      seconds=None, long_edge=480)
+            order = []
+            claim = Mock(status_code=200)
+            claim.json.return_value = dict(job_id='job-10', lease_token='lease',
+                lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                source=dict(url='http://127.0.0.1:8001/source', size=len(CLIP_BYTES),
+                            sha256=cli_worker.hashlib.sha256(CLIP_BYTES).hexdigest()))
+            client = MagicMock(headers={})
+            client.request.side_effect = lambda *a, **k: ((order.append('claim'), claim)[1] if a[1].endswith('/claim')
+                        else Mock(status_code=200, content=CLIP_BYTES))
+            client.__enter__.return_value = client
+
+            def allocation():
+                order.append('allocate')
+                return 'target', dict(request_id='r-10')
+
+            # The runtime is already allocated, so the clip is staged before the guest.
+            args.request_id = 'r-10'
+            args.colab_src = '/noway'
+            args.allocation = allocation
+            # Keep the real process_lease so allocation happens where the
+            # heartbeat is already running; stop at the remote execution.
+            with patch('cli_worker.requests.Session', return_value=client), \
+                    patch('cli_worker.stage_upload', return_value='/content/staged.mp4'), \
+                    patch('cli_worker.execute_remote', side_effect=lambda *a, **k: (order.append('process'), (_ for _ in ()).throw(RuntimeError('stop')))[1]):
+                with self.assertRaisesRegex(RuntimeError, 'stop'):
+                    cli_worker.run_one(args)
+            self.assertEqual(order, ['claim', 'allocate', 'process'])
+
+    def test_heartbeat_fires_while_allocation_blocks(self):
+        """Allocation runs after the heartbeat starts, so the lease stays alive."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            payload = b'fixture'
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                                      method='vda-small', mock_mp4=True, expected_job_id='job-11',
+                                      evidence=root / 'evidence', provider=Mock(), keep_runtime=False,
+                                      heartbeat_seconds=0.01, passthrough=True, gpu='T4',
+                                      seconds=None, long_edge=480, account='a@example.test')
+            heartbeats, allocation_time = [], threading.Event()
+
+            def request(method, url, **kwargs):
+                if url.endswith('/claim'):
+                    lease = Mock(status_code=200)
+                    lease.json.return_value = dict(job_id='job-11', lease_token='lease',
+                        lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                        source=dict(url='http://127.0.0.1:8001/source', size=len(payload),
+                                    sha256=cli_worker.hashlib.sha256(payload).hexdigest()))
+                    return lease
+                if url.endswith('/source'):
+                    return Mock(status_code=200, content=payload)
+                if url.endswith('/heartbeat'):
+                    heartbeats.append(kwargs['json']['progress'])
+                    return Mock(status_code=200)
+                return Mock(status_code=200)
+
+            client = MagicMock(headers={})
+            client.request.side_effect = request
+            client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
+            client.__enter__.return_value = client
+
+            def allocation():
+                allocation_time.set()
+                time.sleep(0.15)  # slow allocation
+                return 'target', dict(request_id='r-11')
+
+            args.allocation = allocation
+            with patch('cli_worker.requests.Session', return_value=client), \
+                    patch('cli_worker.execute_remote', side_effect=RuntimeError('stop after allocation')):
+                with self.assertRaisesRegex(RuntimeError, 'stop after allocation'):
+                    cli_worker.run_one(args)
+            self.assertTrue(allocation_time.is_set())
+            self.assertTrue(heartbeats, 'heartbeat must fire while allocation blocks')
+            self.assertEqual(client.request.call_args_list[-1].args[1].rsplit('/', 1)[-1], 'fail')
+
+    def test_foreign_origin_source_is_rejected_before_network(self):
+        """A malicious lease URL never receives the worker token."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = root / 'secret'
+            token.write_text('fixture')
+            args = argparse.Namespace(token_file=token, backend='http://127.0.0.1:8001',
+                                      method='vda-small', mock_mp4=True, expected_job_id='job-12',
+                                      evidence=root / 'evidence', heartbeat_seconds=0.01,
+                                      passthrough=True, gpu='T4', seconds=None, long_edge=480)
+            lease = Mock(status_code=200)
+            lease.json.return_value = dict(job_id='job-12', lease_token='lease',
+                lease_expires_at=(datetime.now(timezone.utc) + timedelta(seconds=900)).isoformat(),
+                source=dict(url='http://evil.example/source', size=7, sha256='0' * 64))
+            calls = []
+            client = MagicMock(headers={})
+            def request(method, url, **kwargs):
+                calls.append(url)
+                if url.endswith('/claim'):
+                    return lease
+                return Mock(status_code=200)
+            client.request.side_effect = request
+            client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
+            client.__enter__.return_value = client
+            with patch('cli_worker.requests.Session', return_value=client):
+                with self.assertRaisesRegex(ValueError, 'same origin'):
+                    cli_worker.run_one(args)
+            self.assertFalse(any('evil.example' in url for url in calls))
+
+
 if __name__ == '__main__':
     unittest.main()
     def test_stage_upload_chunks_and_verifies_hash(self):
@@ -317,4 +455,5 @@ if __name__ == '__main__':
             with patch('cli_worker.execute_remote', side_effect=lambda *a: 'NOWAY_SHA:' + '0' * 64):
                 with self.assertRaisesRegex(ValueError, 'Staged upload hash mismatch'):
                     cli_worker.stage_upload(args, b'abc', 'a' * 64, Path(tmp))
+
 

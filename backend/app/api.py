@@ -239,6 +239,22 @@ def cancel_job(request: Request, job_id: str) -> Response:
     return JSONResponse(job_payload(job, contract_of(request)))
 
 
+@router.post("/v1/jobs/{job_id}/retry")
+def retry_job(request: Request, job_id: str) -> Response:
+    """Requeue this same job, with its existing upload, after a failure.
+
+    The app's Retry resumes the clip instead of sending it again as a new
+    job. Idempotent for a job that is already queued again.
+    """
+    try:
+        job = request.app.state.service.retry(job_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Job not found") from None
+    except UploadError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return JSONResponse(job_payload(job, contract_of(request)))
+
+
 @router.get("/v1/jobs")
 def list_jobs(
     request: Request,

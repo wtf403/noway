@@ -249,8 +249,12 @@ class JobService:
         access_principal: Optional[str] = None,
     ) -> Tuple[Job, bool]:
         """Create a job. Returns (job, created); an idempotent replay returns created=False."""
-        if format not in SUPPORTED_FORMATS:
-            raise UploadError(f"format must be one of {', '.join(SUPPORTED_FORMATS)}")
+        # Settings decide which formats this deployment accepts; the module
+        # constant no longer lists every format once MP4 is enabled.
+        if format not in self.settings.enabled_formats:
+            raise UploadError(
+                f"format must be one of {', '.join(self.settings.enabled_formats)}"
+            )
         if format == MP4_FORMAT and not access_principal:
             raise UploadError("Sign in before submitting an original-video job", status=401)
         captured = parse_captured_at(captured_at)
@@ -378,19 +382,42 @@ class JobService:
         return [self.to_job(JobRecord(**dict(row))) for row in rows]
 
     def retry(self, job_id: str) -> Job:
+        """Requeue this job, the same row and the same upload.
+
+        A failed job may still hold its worker lease (the worker gave up on
+        its own, or the lease has not expired yet). Leaving it would block
+        the dispatcher, which refuses to reserve a job with a live lease, so
+        a retried job would sit in the queue looking healthy but never run.
+        The dispatcher's attempt counter is reset for the same reason: a
+        deliberate retry is a fresh start, not the tail of the old budget.
+        """
         record = self._require(job_id)
-        if record.status != STATUS_FAILED:
-            raise UploadError("only failed jobs can be retried", status=409)
+        if record.deleted_at:
+            raise UploadError("This clip was removed", status=409)
+        if record.status in (STATUS_QUEUED, STATUS_PROCESSING):
+            # Already on its way: retrying twice must not reset a running job.
+            return self.to_job(record)
+        if record.status not in (STATUS_FAILED, STATUS_CANCELLED):
+            raise UploadError("only failed or cancelled jobs can be retried", status=409)
         now = isoformat(utcnow())
         with self.db.transaction() as connection:
+            current = connection.execute(
+                "SELECT status FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if current is None or current["status"] not in (STATUS_FAILED, STATUS_CANCELLED):
+                # A worker finished it between our read and the write.
+                return self.to_job(self._require(job_id))
             connection.execute(
                 """
                 UPDATE jobs SET status = ?, progress = 0, error = NULL,
-                                ready_at = NULL, finished_at = NULL, updated_at = ?
+                                ready_at = NULL, finished_at = NULL, updated_at = ?,
+                                dispatched_at = NULL, next_attempt_at = NULL, attempts = 0
                 WHERE id = ?
                 """,
                 (STATUS_QUEUED, now, job_id),
             )
+            # The old worker must not publish a result into the requeued job.
+            connection.execute("DELETE FROM worker_leases WHERE job_id = ?", (job_id,))
         return self.to_job(self._require(job_id))
 
     def cancel(self, job_id: str) -> Job:
@@ -435,17 +462,26 @@ class JobService:
         demo = self.settings.demo_seconds > 0
         if self.settings.processing_mode == "external" and not demo:
             # A lost worker should surface an actionable retry, not a silent
-            # spin. Expired leases are failed here; the dispatcher's recovery
-            # owner decides whether a job is retried under its attempt bound.
+            # spin. This only fails a job whose worker lease actually expired;
+            # the dispatcher's recovery decides first whether it is retried
+            # under its attempt bound, and a retried job (lease, reservation
+            # and counter reset) is left alone. The expired lease is released
+            # so no row outlives the job that owned it.
             now = utcnow()
             with self.db.transaction() as con:
-                con.execute(
-                    """UPDATE jobs SET status='failed',
-                       error='The worker disconnected. Retry this video.',
-                       updated_at=?, finished_at=? WHERE status='processing' AND id IN
-                       (SELECT job_id FROM worker_leases WHERE expires_at <= ?)""",
-                    (isoformat(now), isoformat(now), now.timestamp()),
-                )
+                expired = con.execute(
+                    "SELECT job_id FROM worker_leases WHERE expires_at <= ?",
+                    (now.timestamp(),),
+                ).fetchall()
+                ids = [row["job_id"] for row in expired]
+                for job_id in ids:
+                    con.execute(
+                        """UPDATE jobs SET status='failed',
+                           error='The worker disconnected. Retry this video.',
+                           updated_at=?, finished_at=? WHERE id=? AND status='processing'""",
+                        (isoformat(now), isoformat(now), job_id),
+                    )
+                    con.execute("DELETE FROM worker_leases WHERE job_id=?", (job_id,))
             return
         now = utcnow()
         with self.db.transaction() as connection:

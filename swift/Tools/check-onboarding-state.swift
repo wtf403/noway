@@ -88,6 +88,11 @@ struct OnboardingStateCheck {
         defaults.set("processing", forKey: NowayOnboardingStore.checkpointKey)
         defaults.set(job, forKey: NowayOnboardingStore.checkpointKey + ".job")
         precondition(resumed().step == .completed, "Previously submitted takes finish the tour")
+        completed.restart()
+        completed.setDisabled(true)
+        precondition(resumed().isActive == false && resumed().isDisabled)
+        completed.setDisabled(false)
+        precondition(resumed().isActive, "Turning the toggle off must resume onboarding")
         print("Onboarding state checks passed")
     }
 }

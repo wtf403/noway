@@ -100,6 +100,11 @@ struct ClipRecorderView: View {
         .sensoryFeedback(.success, trigger: savedURL) { _, url in
             hapticsEnabled && url != nil
         }
+        // A take dropped for being too short gets a warning buzz, not the
+        // success tick that a saved clip earns.
+        .sensoryFeedback(.warning, trigger: discardedCount) { old, new in
+            hapticsEnabled && new > old
+        }
         .onChange(of: savedURL) { _, url in
             if let url { onSaved(url) }
         }
@@ -120,6 +125,7 @@ struct ClipRecorderView: View {
 
     private var phase: ClipRecorderModel.Phase { panoramaMode ? panoramaRecorder.phase : model.phase }
     private var isRecording: Bool { panoramaMode ? panoramaRecorder.isRecording : model.isRecording }
+    private var discardedCount: Int { panoramaMode ? panoramaRecorder.discardedCount : model.discardedCount }
     private var recordingProgress: Double { panoramaMode ? panoramaRecorder.progress : model.progress }
     private var minimumProgress: Double { panoramaMode ? panoramaRecorder.minimumProgress : model.minimumProgress }
     private var isReviewing: Bool { if case .reviewing = phase { true } else { false } }
@@ -203,7 +209,7 @@ struct ClipRecorderView: View {
     private var content: some View {
         switch phase {
         case .reviewing(let url):
-            ClipReview(url: url, onRetake: retake, onSave: save)
+            ClipReview(url: url, isPanorama: panoramaMode, onRetake: retake, onSave: save)
         case .idle, .recording, .finishing:
             captureControls
         }
@@ -230,18 +236,20 @@ struct ClipRecorderView: View {
             }
             .padding(.bottom, 4)
 
-            if !isRecording, phase != .finishing {
-                Text(NowayLocalized("Hold for 5 sec"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.8))
-            } else if isRecording {
-                Text(NowayLocalized("Release to finish"))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.8))
-            }
+            // Always one line, with only its text swapped: letting the label
+            // appear and vanish on press changed the height of this column and
+            // shifted the shutter row up and down under the finger.
+            Text(NowayLocalized(recordHint))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.8))
+                .contentTransition(.opacity)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
+    }
+
+    private var recordHint: String {
+        isRecording ? "Release to finish" : "Hold for 5 sec"
     }
 
     /// Camera access is granted but no camera input could be configured (e.g.
@@ -337,8 +345,9 @@ struct ClipRecorderView: View {
         } onPressingChanged: { pressing in
             guard canRecord else { return }
             if pressing {
+                guard !isRecording, phase == .idle else { return }
                 beginRecording()
-            } else {
+            } else if isRecording {
                 endRecording()
             }
         }
@@ -420,26 +429,29 @@ private struct ClipReview: View {
     let onRetake: () -> Void
     let onSave: () -> Void
 
-    @State private var player: AVPlayer
+    @State private var player: AVPlayer?
     @State private var confirmRetake = false
 
-    init(url: URL, onRetake: @escaping () -> Void, onSave: @escaping () -> Void) {
+    init(url: URL, isPanorama: Bool, onRetake: @escaping () -> Void, onSave: @escaping () -> Void) {
         self.url = url
         self.onRetake = onRetake
         self.onSave = onSave
-        let player = AVPlayer(url: url)
-        player.isMuted = true
+        let player = isPanorama ? nil : AVPlayer(url: url)
+        player?.isMuted = true
         _player = State(initialValue: player)
     }
 
     var body: some View {
         ZStack {
-            ClipPlayerSurface(player: player)
-                .ignoresSafeArea()
-                .onAppear {
-                    player.play()
-                }
-                .task { await loopPlayback() }
+            if let player {
+                ClipPlayerSurface(player: player)
+                    .ignoresSafeArea()
+                    .onAppear { player.play() }
+                    .task { await loopPlayback(player) }
+            } else {
+                NowayOnboardingSceneView(videoURL: url, playbackStart: .zero, isPaused: confirmRetake)
+                    .ignoresSafeArea()
+            }
 
             VStack {
                 Spacer()
@@ -457,7 +469,7 @@ private struct ClipReview: View {
                     .disabled(true)
 
                     Button {
-                        player.pause()
+                        player?.pause()
                         onSave()
                     } label: {
                         Image(systemName: "checkmark")
@@ -471,7 +483,7 @@ private struct ClipReview: View {
                     .guideTarget(.save)
 
                     Button {
-                        player.pause()
+                        player?.pause()
                         confirmRetake = true
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
@@ -487,7 +499,7 @@ private struct ClipReview: View {
         }
         .alert(NowayLocalized("You sure you want to retake the video?"), isPresented: $confirmRetake) {
             Button(NowayLocalized("Cancel"), role: .cancel) {
-                player.play()
+                player?.play()
             }
             Button(NowayLocalized("Retake"), role: .destructive) {
                 onRetake()
@@ -499,7 +511,7 @@ private struct ClipReview: View {
 
     /// Keep the short take replaying until the user decides, so the preview
     /// always shows motion rather than a frozen last frame.
-    private func loopPlayback() async {
+    private func loopPlayback(_ player: AVPlayer) async {
         guard let item = player.currentItem else { return }
         for await _ in NotificationCenter.default.notifications(
             named: AVPlayerItem.didPlayToEndTimeNotification,

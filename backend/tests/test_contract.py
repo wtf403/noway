@@ -485,6 +485,55 @@ def test_remove_requires_the_owner(client, splat_video_path):
     assert client.get("/v1/me/trash", params={"owner": owner}).json()["entries"] == []
 
 
+# --- retrying one clip in place -----------------------------------------
+
+
+def test_retry_resumes_the_same_job_without_a_second_copy(client, settings, splat_video_path):
+    """Retry is a resume: one job row, one upload, no new job or scene."""
+    import sqlite3
+
+    owner = str(uuid.uuid4())
+    job = owned_ready_job(client, splat_video_path, owner)
+    job_id = job["id"]
+    # Force the state a worker failure leaves: failed, with the upload kept.
+    with sqlite3.connect(settings.db_path) as connection:
+        connection.execute(
+            "UPDATE jobs SET status='failed', error='worker lost', attempts=2 WHERE id=?", (job_id,))
+    assert client.get(f"/v1/jobs/{job_id}").json()["status"] == "failed"
+
+    retried = client.post(f"/v1/jobs/{job_id}/retry")
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["id"] == job_id
+    assert retried.json()["status"] in ("queued", "processing")
+
+    # Same row, same upload, and the dispatcher may claim it again.
+    with sqlite3.connect(settings.db_path) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT attempts, dispatched_at, next_attempt_at FROM jobs WHERE id=?", (job_id,)).fetchone()
+        uploads = connection.execute(
+            "SELECT COUNT(*) FROM uploads WHERE job_id=?", (job_id,)).fetchone()[0]
+        leases = connection.execute(
+            "SELECT COUNT(*) FROM worker_leases WHERE job_id=?", (job_id,)).fetchone()[0]
+    assert (row["attempts"], row["dispatched_at"], row["next_attempt_at"]) == (0, None, None)
+    assert uploads == 1 and leases == 0
+    # Retrying a job that is already on its way changes nothing.
+    assert client.post(f"/v1/jobs/{job_id}/retry").json()["id"] == job_id
+    assert client.post(f"/v1/jobs/{uuid.uuid4()}/retry").status_code == 404
+
+
+def test_retry_of_a_cancelled_job_requeues_it(client, splat_video_path):
+    owner = str(uuid.uuid4())
+    created = submit(client, splat_video_path, client_id=owner, owner=owner)
+    job_id = created.json()["id"]
+    cancelled = client.post(f"/v1/jobs/{job_id}/cancel")
+    assert cancelled.json()["status"] == "cancelled"
+    retried = client.post(f"/v1/jobs/{job_id}/retry")
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["id"] == job_id
+    assert retried.json()["status"] in ("queued", "processing")
+
+
 def test_removed_clip_hides_its_share_and_cannot_be_shared(client, splat_video_path):
     owner = str(uuid.uuid4())
     job = owned_ready_job(client, splat_video_path, owner)

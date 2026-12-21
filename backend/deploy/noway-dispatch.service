@@ -15,6 +15,8 @@ Group=root
 UMask=0077
 WorkingDirectory=/opt/noway/backend
 ExecStart=/usr/local/libexec/noway/noway-dispatch-run.sh
+# Stop the worker container this unit launched, even after a timeout kill.
+ExecStopPost=-/usr/bin/docker rm -f noway-worker
 # Bounded retry: a crash backs off and gives up rather than looping forever.
 Restart=on-failure
 RestartSec=30

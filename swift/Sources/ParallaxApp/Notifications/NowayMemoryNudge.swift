@@ -113,10 +113,12 @@ final class NowayMemoryNudge {
     }
 
     /// Asks once, and only while the app is on screen: iOS cannot show the
-    /// permission alert from the background.
-    func requestAuthorizationIfNeeded() async {
+    /// permission alert from the background. Automatic callers keep the
+    /// nudge switch as consent; the explicit "Request access" row passes
+    /// `explicit: true` because the person tapped it.
+    func requestAuthorizationIfNeeded(explicit: Bool = false) async {
         await refreshAuthorization()
-        guard Self.isEnabled, authorization == .notAsked else { return }
+        guard explicit || Self.isEnabled, authorization == .notAsked else { return }
         _ = try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: [.alert, .sound, .badge])
         await refreshAuthorization()

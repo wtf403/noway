@@ -13,6 +13,28 @@ sys.path.insert(0, str(ROOT / 'swift/converter'))
 from spatial_converter.validation import validate_asset, local_file, media_probe, finite, AssetError
 from spatial_converter.checkpoints import sha256
 
+#: MP4/QuickTime brands accepted at upload (app/service.py looks_like_video).
+#: The phone writes QuickTime (`qt  `) files, so the result validator must
+#: accept exactly what admission accepts; everything else stays checked below.
+MP4_BRANDS = (b'isom', b'iso2', b'iso5', b'iso6', b'mp41', b'mp42', b'avc1',
+              b'M4V ', b'msnv', b'dash', b'qt  ')
+
+def _rotation(value, what):
+    """A finite rotation in degrees, normalized to 0..360.
+
+    ``float('nan')`` would silently pass a bare ``abs(x) % 360 > .001`` test,
+    so a malformed value is rejected explicitly instead.
+    """
+    if value is None:
+        return 0.0  # no rotation metadata at all: upright
+    try:
+        rotation = float(value)
+    except (TypeError, ValueError):
+        raise AssetError(f'Malformed {what} rotation') from None
+    if not math.isfinite(rotation):
+        raise AssetError(f'Malformed {what} rotation')
+    return rotation % 360
+
 
 def bounded_probe(path):
     """Cheap metadata preflight before ffprobe expands every frame timestamp."""
@@ -32,9 +54,9 @@ def bounded_probe(path):
     if stream['width']*stream['height'] > 8192*4320:
         raise AssetError('Media pixel count exceeds validation bounds')
     for side in stream.get('side_data_list', []):
-        if abs(float(side.get('rotation', 0))) % 360 > .001:
+        if _rotation(side.get('rotation', 0), 'display matrix') > .001:
             raise AssetError('Bake display rotation into pixels before publication')
-    if abs(float(stream.get('tags', {}).get('rotate', 0))) % 360 > .001:
+    if _rotation(stream.get('tags', {}).get('rotate', 0), 'tagged') > .001:
         raise AssetError('Bake tagged rotation into pixels before publication')
     duration = stream.get('duration', data.get('format', {}).get('duration'))
     if duration is not None and not 0 < finite(float(duration), 'media duration') <= 600:
@@ -54,6 +76,40 @@ def validate(directory):
     root = Path(directory).resolve()
     manifest_path = root / ('manifest.json' if (root / 'manifest.json').exists() else 'sequence.json')
     raw = json.loads(manifest_path.read_text())
+    if raw.get('format') == 'mp4-v1':
+        source = local_file(root, 'source.mp4')
+        if raw.get('source') != 'source.mp4' or raw.get('source_bytes') != source.stat().st_size or raw.get('source_sha256') != sha256(source):
+            raise AssetError('Original MP4 manifest mismatch')
+        with source.open('rb') as h:
+            head = h.read(12)
+        if len(head) < 12 or head[4:8] != b'ftyp' or head[8:12] not in MP4_BRANDS:
+            raise AssetError('Original input is not a supported MP4 container')
+        source_args = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0']
+        # The phone's portrait display matrix is kept: the bytes are returned
+        # exact and the player applies the transform. Rotation is therefore
+        # not rejected here (unlike spatial media, which must be upright), and
+        # no normalized geometry is claimed.
+        probe = subprocess.run(['ffprobe', '-v', 'error', *source_args,
+                                '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration',
+                                '-of', 'json', str(source)], capture_output=True, check=True, timeout=15)
+        if len(probe.stdout) > 1024*1024:
+            raise AssetError('Oversized original MP4 metadata')
+        info = json.loads(probe.stdout)
+        video = [s for s in info.get('streams', []) if s.get('codec_type') == 'video']
+        if len(video) != 1 or video[0].get('codec_name') not in ('h264','hevc') or not all(
+                type(video[0].get(k)) is int and 0 < video[0][k] <= 8192 for k in ('width','height')) \
+                or video[0]['width']*video[0]['height'] > 8192*4320:
+            raise AssetError('Unsupported original MP4 video')
+        duration = float(info['format']['duration'])
+        if not math.isfinite(duration) or not 0 < duration <= 600:
+            raise AssetError('Unsupported original MP4 duration')
+        # Exercise a real decode. Preserve camera orientation and the audio track unchanged.
+        subprocess.run(['ffmpeg','-v','error','-xerror','-nostdin','-threads','1',*source_args,
+                        '-i',str(source),'-map','0:v:0','-frames:v','1','-f','null','-'],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=20)
+        return dict(sceneFormat='mp4-v1', sourceSHA256=raw['source_sha256'], bytes=source.stat().st_size,
+                    videoCodec=video[0]['codec_name'], audioCodecs=[s['codec_name'] for s in info['streams'] if s['codec_type']=='audio'],
+                    originalPassthrough=True, spatialInference=False)
     refs = [raw[k] for k in ('source','video','depth','foregroundAlpha','background','backgroundDepth') if k in raw]
     refs += [f.get('file') for f in raw.get('frames', [])]
     for name in refs:
