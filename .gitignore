@@ -22,3 +22,23 @@ Desktop.ini
 *.sln
 *.pidb
 *.userprefs
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# SwiftPM / Xcode build output
+.build/
+swift/build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Local tool environments
+.spatial-env/
+
+# Generated artifacts and research run output
+outputs/
+research/runs/
