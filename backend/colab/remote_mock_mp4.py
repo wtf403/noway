@@ -47,8 +47,9 @@ def execute(config):
             attempt += 1
             continue
         break
-    upload = job / 'upload.mp4'
-    upload.write_bytes(base64.b64decode(config['input']))
+    upload = Path(config['upload_path']) if config.get('upload_path') else job / 'upload.mp4'
+    if not config.get('upload_path'):
+        upload.write_bytes(base64.b64decode(config['input']))
     if hashlib.sha256(upload.read_bytes()).hexdigest() != config['upload_sha256']:
         raise ValueError('Upload hash mismatch')
     gpu = gpu_identity()

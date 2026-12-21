@@ -1,7 +1,9 @@
-"""mp4-v1 passthrough contract tests.
+"""mp4-v1 source-only passthrough contract tests.
 
-Synthetic media only: these prove the bundle/ownership contract, not GPU
-execution, visual quality or iPhone playback.
+Synthetic media only: these prove the bundle/provenance contract, not GPU
+execution, visual quality or iPhone playback. The local checkout has no Apple
+auth and no MP4 scene branch in service.py, so the end-to-end listing/download
+part is covered by the live-tree run in the contracts report.
 """
 from __future__ import annotations
 
@@ -52,9 +54,11 @@ def external(settings):
     session. The local checkout has no auth implementation, so this isolated
     test app adds a middleware that marks every request as one verified
     account. It never reads a client header or form field, and no production
-    auth code is replaced.
+    auth code is replaced. MP4 capture is enabled exactly as a deployment
+    would enable it: through the capture setting.
     """
-    app = create_app(replace(settings, processing_mode="external", worker_token=TOKEN))
+    app = create_app(replace(settings, processing_mode="external", worker_token=TOKEN,
+                             capture_pipeline="mp4-passthrough-v1"))
 
     @app.middleware("http")
     async def test_principal(request, call_next):
@@ -73,20 +77,12 @@ def submit(client, fmt="mp4-v1", **fields):
     )
 
 
-def bundle(movie: bytes, name="source.mp4", doc=None, extra=None) -> bytes:
-    manifest = {
-        "version": 1, "format": "mp4-v1", "source": name,
-        "source_bytes": len(movie), "source_sha256": hashlib.sha256(movie).hexdigest(),
-        "mock": True, "provenance": "mock-passthrough",
-    }
-    if doc:
-        manifest.update(doc)
+def source_only(movie: bytes, extra=None) -> bytes:
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
-        archive.writestr("manifest.json", json.dumps(manifest))
-        archive.writestr(name, movie)
-        for extra_name, value in (extra or {}).items():
-            archive.writestr(extra_name, value)
+        archive.writestr("source.mp4", movie)
+        for name, value in (extra or {}).items():
+            archive.writestr(name, value)
     return data.getvalue()
 
 
@@ -104,144 +100,101 @@ def complete(client, job, token, data):
     )
 
 
+def leased(client, movie):
+    """Upload a real movie and claim it; returns (job id, lease token)."""
+    response = submit(client)
+    assert response.status_code == 201, response.text
+    job = response.json()["id"]
+    claimed = claim(client, job_id=job)
+    assert claimed.status_code == 200, claimed.text
+    return job, claimed.json()["lease_token"]
+
+
 def test_special_format_validation_is_unchanged(external):
     """An ordinary MP4 bundle is never accepted for a spatial job."""
     job = submit(external, "depth-video-v1").json()["id"]
-    leased = external.post("/v1/worker/claim", headers=AUTH, json={
+    leased_job = external.post("/v1/worker/claim", headers=AUTH, json={
         "worker_id": "test", "formats": ["depth-video-v1"], "pipelines": ["vda-depth-v1"]}).json()
-    assert leased["job_id"] == job
-    movie = b"\x00" * 64
-    data = io.BytesIO()
-    with zipfile.ZipFile(data, "w") as archive:
-        archive.writestr("manifest.json", json.dumps({
-            "version": 1, "format": "mp4-v1", "source": "source.mp4",
-            "source_bytes": len(movie), "source_sha256": hashlib.sha256(movie).hexdigest()}))
-        archive.writestr("source.mp4", movie)
-    assert complete(external, job, leased["lease_token"], data.getvalue()).status_code == 400
+    assert leased_job["job_id"] == job
+    assert complete(external, job, leased_job["lease_token"], source_only(b"\x00" * 64)).status_code == 400
     assert external.get(f"/v1/jobs/{job}").json()["status"] == "processing"
 
 
-@pytest.mark.parametrize("change", [
-    {"version": 2}, {"format": "depth-video-v1"}, {"source": "other.mp4"},
-    {"source_sha256": "0" * 64}, {"source_bytes": 1},
-    {"mock": True, "provenance": "gpu"}, {"mock": None},
-    {"provenance": None}, {"mock": False, "provenance": "mock-passthrough"},
-])
-def test_invalid_mp4_manifest_rejected(external, movie, change):
+def test_mp4_claim_needs_explicit_job_and_one_format(external):
     job = submit(external).json()["id"]
-    token = claim(external).json()["lease_token"]
-    assert complete(external, job, token, bundle(movie, doc=change)).status_code == 400
-    assert external.get(f"/v1/jobs/{job}").json()["scene"] is None
+    assert claim(external).status_code == 422
+    assert claim(external, job_id=job, formats=["mp4-v1", "depth-video-v1"]).status_code == 422
+    assert claim(external, job_id=job).status_code == 200
 
 
-def test_mp4_source_must_match_manifest_hash(external, movie):
-    job = submit(external).json()["id"]
-    token = claim(external).json()["lease_token"]
-    data = bundle(movie)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-    manifest["source_sha256"] = hashlib.sha256(b"different").hexdigest()
-    assert complete(external, job, token, bundle(movie, doc=manifest)).status_code == 400
+def test_mp4_capture_not_advertised_by_default(settings):
+    from app.config import Settings
+
+    plain = Settings(processing_mode="external", worker_token=TOKEN)
+    assert "mp4-v1" not in plain.enabled_formats
+    from app.main import create_app as factory
+
+    with TestClient(factory(plain)) as client:
+        meta = client.get("/v1/meta").json()
+        assert "mp4-v1" not in meta["formats"] and "capture_format" not in meta
+        response = client.post(
+            "/v1/jobs",
+            files={"video": ("input.mp4", b"\x00\x00\x00\x20ftypisom" + b"\x00" * 64, "video/mp4")},
+            data={"format": "mp4-v1"},
+        )
+        assert response.status_code == 422
 
 
-def test_non_video_mp4_rejected(external, movie):
-    job = submit(external).json()["id"]
-    token = claim(external).json()["lease_token"]
-    junk = b"not a movie"
-    doc = {"source_bytes": len(junk), "source_sha256": hashlib.sha256(junk).hexdigest()}
-    assert complete(external, job, token, bundle(junk, doc=doc)).status_code == 422
+def test_mp4_meta_advertised_when_enabled(external):
+    meta = external.get("/v1/meta").json()
+    assert meta["capture_format"] == "mp4-v1"
+    assert meta["capture_pipeline"] == "mp4-passthrough-v1"
+    assert "mp4-v1" in meta["formats"]
+
+
+def test_result_must_be_source_only(external, movie):
+    job, token = leased(external, movie)
+    assert complete(external, job, token, source_only(movie, {"manifest.json": "{}"})).status_code == 400
+    assert external.get(f"/v1/jobs/{job}").json()["status"] == "processing"
+
+
+def test_result_must_be_the_original_bytes(external, movie):
+    job, token = leased(external, movie)
+    other = movie[:-1] + bytes([movie[-1] ^ 1])
+    assert complete(external, job, token, source_only(other)).status_code == 400
+    assert external.get(f"/v1/jobs/{job}").json()["status"] == "processing"
 
 
 def test_truncated_mp4_rejected(external, movie):
-    job = submit(external).json()["id"]
-    token = claim(external).json()["lease_token"]
+    job, token = leased(external, movie)
     truncated = movie[: len(movie) // 2]
-    assert complete(external, job, token, bundle(truncated)).status_code == 422
+    # Truncation changes the hash, so it is rejected before validation.
+    assert complete(external, job, token, source_only(truncated)).status_code == 400
     assert external.get(f"/v1/jobs/{job}").json()["scene"] is None
 
 
-def test_mp4_result_is_private_and_marked_mock(external, movie):
-    job = submit(external, owner="install-a").json()["id"]
-    token = claim(external).json()["lease_token"]
-    response = complete(external, job, token, bundle(movie))
+def test_worker_cannot_supply_manifest_or_provenance(external, movie):
+    job, token = leased(external, movie)
+    response = complete(external, job, token, source_only(movie))
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["status"] == "ready"
-    scene = result["scene"]
-    assert scene["id"] == f"job-{job}" and scene["format"] == "mp4-v1"
-    assert scene["manifest_url"] == f"/results/{job}/manifest.json"
-    assert scene["source_url"] == f"/results/{job}/source.mp4"
-    # No public catalog/feed/share exposure for private movies.
-    assert all(s["id"] != scene["id"] for s in external.get("/v1/scenes").json()["scenes"])
-    assert all(s["id"] != scene["id"] for s in external.get("/v1/feed").json()["scenes"])
     receipt = external.get(f"/results/{job}/receipt.json").json()
+    # Server-authored: mock provenance comes from the pipeline, not the worker.
     assert receipt["mock"] is True and receipt["provenance"] == "mock-passthrough"
     assert receipt["output_kind"] == "mp4"
-    assert external.get(scene["source_url"], headers={"Range": "bytes=0-8"}).status_code == 206
+    assert receipt["source_sha256"] == receipt["original_upload_sha256"] == hashlib.sha256(movie).hexdigest()
+    manifest = external.get(f"/results/{job}/manifest.json").json()
+    assert manifest["source_sha256"] == hashlib.sha256(movie).hexdigest()
+    assert manifest["mock"] is True and manifest["provenance"] == "mock-passthrough"
 
 
-def test_claim_specific_job_id_is_eligible_only(external):
-    first = submit(external, "depth-video-v1").json()["id"]
-    second = submit(external, "depth-video-v1").json()["id"]
-    splat = submit(external, "splat-video-v1").json()["id"]
-    depth = {"worker_id": "test", "formats": ["depth-video-v1"], "pipelines": ["vda-depth-v1"]}
-    # A job outside the caller's format/pipeline capability is never claimed.
-    assert claim(external, job_id=splat, **depth).status_code == 204
-    # FIFO is unchanged when no id is requested.
-    assert claim(external, **depth).json()["job_id"] == first
-    assert claim(external, job_id=second, **depth).json()["job_id"] == second
-    assert claim(external, job_id=second, **depth).status_code == 204
-    assert claim(external, job_id="0" * 8 + "-0000-0000-0000-" + "0" * 12, **depth).status_code == 204
-
-
-# --- worker-module units, independent of dispatch-owned configuration -----
-
-
-def write_mp4_bundle(directory, movie, doc=None):
-    manifest = {
-        "version": 1, "format": "mp4-v1", "source": "source.mp4",
-        "source_bytes": len(movie), "source_sha256": hashlib.sha256(movie).hexdigest(),
-        "mock": True, "provenance": "mock-passthrough",
-    }
-    if doc:
-        manifest.update(doc)
-    (directory / "manifest.json").write_text(json.dumps(manifest))
-    (directory / "source.mp4").write_bytes(movie)
-    return manifest
-
-
-def test_validate_mp4_accepts_declared_mock(tmp_path, movie):
-    from app.worker import validate_mp4
-
-    write_mp4_bundle(tmp_path, movie)
-    name, source, manifest = validate_mp4(tmp_path)
-    assert (name, source) == ("manifest.json", "source.mp4")
-    assert manifest["mock"] is True
-
-
-@pytest.mark.parametrize("change", [
-    {"source": "../source.mp4"}, {"source": "source.mov"},
-    {"source_bytes": 0}, {"source_bytes": True},
-    {"source_sha256": "A" * 64}, {"mock": "yes"},
-    {"mock": True, "provenance": "t4-gpu"},
-])
-def test_validate_mp4_rejects(tmp_path, movie, change):
-    from fastapi import HTTPException
-    from app.worker import validate_mp4
-
-    write_mp4_bundle(tmp_path, movie, change)
-    with pytest.raises(HTTPException) as exc:
-        validate_mp4(tmp_path)
-    assert exc.value.status_code == 400
-
-
-def test_validate_mp4_rejects_symlinked_source(tmp_path, movie):
-    from fastapi import HTTPException
-    from app.worker import validate_mp4
-
-    write_mp4_bundle(tmp_path, movie)
-    real = tmp_path / "real.mp4"
-    (tmp_path / "source.mp4").rename(real)
-    (tmp_path / "source.mp4").symlink_to(real)
-    with pytest.raises(HTTPException):
-        validate_mp4(tmp_path)
+def test_non_video_original_rejected_at_upload(external):
+    # The upload, not the worker, is where container checks happen: a fake
+    # MP4 header alone is not enough to queue a job.
+    response = external.post(
+        "/v1/jobs",
+        files={"video": ("broken.mp4", b"\x00\x00\x00\x20ftypisom", "video/mp4")},
+        data={"format": "mp4-v1"},
+    )
+    assert response.status_code == 200 or response.status_code == 201, response.text

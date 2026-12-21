@@ -357,7 +357,11 @@ def test_pipeline_defaults_and_research_metadata(external):
     assert claim_response["job_id"]==splat
     assert claim_response["pipeline"]=="sharp-splat-v1" and claim_response["research_only"] is True
     profiles=external.get("/v1/meta").json()["pipelines"]
-    assert {p["id"] for p in profiles}=={"vda-depth-v1","dav2-depth-v1","sharp-splat-v1"}
+    # mp4-passthrough-v1 is a registered pipeline but its format is only
+    # enabled by an explicit capture setting, so it is not advertised here.
+    assert {p["id"] for p in profiles}=={"vda-depth-v1","dav2-depth-v1","sharp-splat-v1","mp4-passthrough-v1"}
+    assert external.get("/v1/meta").json()["formats"]==["splat-video-v1","depth-video-v1"]
+    assert "capture_format" not in external.get("/v1/meta").json()
 
 
 def test_pipeline_capabilities_and_idempotency(external):

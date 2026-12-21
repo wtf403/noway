@@ -1,0 +1,38 @@
+# Noway worker dispatcher. Starts bounded workers for reserved jobs; it never
+# allocates a GPU itself. The backend web service does not depend on this unit.
+[Unit]
+Description=Noway bounded worker dispatcher
+After=network-online.target noway-backend.service
+Wants=network-online.target
+# Bounded retry window: give up instead of restarting forever.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=root
+Group=root
+UMask=0077
+WorkingDirectory=/opt/noway/backend
+ExecStart=/usr/local/libexec/noway/noway-dispatch-run.sh
+# Bounded retry: a crash backs off and gives up rather than looping forever.
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=90
+# Token is a root-only runtime credential, never in the environment file.
+LoadCredential=worker-token:/etc/noway/credentials/worker-token
+EnvironmentFile=/etc/noway/dispatch.env
+# Worker command template (JSON capabilities). Example (colab's runner):
+#   NOWAY_DISPATCH_COMMAND=[{"format":"mp4-v1","pipeline":"mp4-passthrough-v1",
+#     "command":["docker","exec","colab-proxy-api","python3","/opt/noway-worker/cli_worker.py",
+#     "--backend","https://noway.video","--token-file","/run/noway-worker-token",
+#     "--expected-job-id","{job_id}","--mock-mp4","--passthrough"]}]
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/noway
+ReadOnlyPaths=/opt/noway
+
+[Install]
+WantedBy=multi-user.target

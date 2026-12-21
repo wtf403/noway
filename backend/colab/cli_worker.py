@@ -116,6 +116,55 @@ def execute_remote(args, script, directory, label, timeout=2100):
     return remote_execute(args.session, script, directory, label, timeout=timeout)
 
 
+def stage_upload(args, payload, fingerprint, directory, chunk_bytes=6 * 1024 * 1024):
+    """Write the clip to the runtime in chunks instead of one huge script.
+
+    The guest kernel persists across ``execute_code`` calls on one runtime, so
+    an iPhone-sized upload no longer has to fit in a single embedded literal.
+    Returns the remote path, verified against the downloaded source hash.
+    """
+    path = f"/content/noway-cli/staging-{fingerprint[:12]}/upload.mp4"
+    execute_remote(args, 'from pathlib import Path\n'
+                   f'p = Path({path!r})\np.parent.mkdir(parents=True, exist_ok=True)\n'
+                   'p.write_bytes(b"")\nprint("NOWAY_STAGED:0")\n', directory, 'stage-0')
+    for offset in range(0, len(payload), chunk_bytes):
+        chunk = base64.b64encode(payload[offset:offset + chunk_bytes]).decode()
+        written = min(offset + chunk_bytes, len(payload))
+        execute_remote(args, 'import base64\nfrom pathlib import Path\n'
+                       f'with Path({path!r}).open("ab") as stream:\n'
+                       f'    stream.write(base64.b64decode({chunk!r}))\n'
+                       f'print("NOWAY_STAGED:{written}")\n', directory, f'stage-{written}')
+    output = execute_remote(args, 'import hashlib\nfrom pathlib import Path\n'
+                            f'p = Path({path!r})\n'
+                            'print("NOWAY_SHA:" + hashlib.sha256(p.read_bytes()).hexdigest())\n',
+                            directory, 'stage-verify')
+    if 'NOWAY_SHA:' + fingerprint not in output:
+        raise ValueError('Staged upload hash mismatch')
+    return path
+
+
+def allocate_for_job(args, job_id, provider, directory):
+    """Acquire this job's single runtime, persisted by request id across crashes."""
+    import runtime_pool
+    store = runtime_pool.RequestStore(Path(directory) / 'requests')
+    locks = Path(directory) / 'locks'
+    target, record = runtime_pool.acquire_runtime(job_id, store, locks, provider)
+    args.request_id = record['request_id']
+    args.account = provider.account
+    return target, record
+
+
+def release_runtime(provider, target, keep=False):
+    """Release an owned runtime unless explicitly kept; never raises on cleanup."""
+    if keep or target is None:
+        return None
+    try:
+        provider.release(target)
+        return 'released'
+    except Exception as error:
+        return f'release-failed:{type(error).__name__}'
+
+
 def run_one(args):
     token = args.token_file.read_text().strip()
     origin = urlsplit(args.backend)
@@ -208,15 +257,18 @@ def run_one(args):
     watcher = threading.Thread(target=watch_log, daemon=True)
     try:
         source = lease['source']
-        if source['size'] > 32 * 1024 * 1024:
-            raise ValueError('CLI smoke upload exceeds 32 MiB transfer limit')
         response = request('GET', source['url'], headers={'X-Lease-Token': lease['lease_token']})
         payload = response.content
         fingerprint = hashlib.sha256(payload).hexdigest()
         if len(payload) != source['size'] or fingerprint != source['sha256']:
             raise ValueError('Downloaded source hash/size mismatch')
         progress(0.05)
-        config = dict(job_id=job_id, input=base64.b64encode(payload).decode(), upload_sha256=fingerprint,
+        # Stage the clip in chunks when the runtime proxy is used, so a real
+        # phone-sized upload is not embedded in one script literal.
+        staged = stage_upload(args, payload, fingerprint, directory) if mock_mp4 and getattr(args, 'request_id', None) else None
+        config = dict(job_id=job_id,
+                      input=None if staged else base64.b64encode(payload).decode(),
+                      upload_path=staged, upload_sha256=fingerprint,
                       archive=None if mock_mp4 else archive_source(args.repo), method=args.method,
                       seconds=args.seconds, long_edge=args.long_edge, expected_gpu=args.gpu,
                       passthrough=getattr(args, 'passthrough', False))
@@ -282,9 +334,10 @@ def main():
     p.add_argument('--request-id',
                    help='confirmed official runtime request; selects the runtime-proxy executor')
     p.add_argument('--account', help='Google account that owns the official runtime')
-    p.add_argument('--colab-src', default='/Users/wtf403/repos/colab/src',
+    p.add_argument('--colab-src', default=None,
                    help='directory containing the colab CLI package for proxy mode')
-    p.add_argument('--repo', type=Path, default=Path(__file__).resolve().parents[2])
+    p.add_argument('--repo', type=Path,
+                   help='Noway checkout for spatial source archiving (defaults to the checkout above this file)')
     p.add_argument('--method', choices=['vda-small', 'dav2-small'], default='vda-small')
     p.add_argument('--mock-mp4', action='store_true',
                    help='claim mp4-v1 and publish an explicitly mock transcoded MP4 (no inference)')
@@ -297,6 +350,11 @@ def main():
                    help='override the interval derived from the lease expiry')
     p.add_argument('--evidence', type=Path, default=Path(__file__).with_name('evidence') / 'requests')
     a = p.parse_args()
+    if a.repo is None:
+        parents = Path(__file__).resolve().parents
+        if len(parents) < 3:
+            p.error('--repo is required when the controller is not inside a Noway checkout')
+        a.repo = parents[2]
     print(json.dumps(run_one(a), indent=2))
 
 

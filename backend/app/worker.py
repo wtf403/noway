@@ -103,12 +103,11 @@ def claim(request: Request, body: Claim):
     if MP4_FORMAT in body.formats:
         if body.formats != [MP4_FORMAT] or body.job_id is None:
             reject("Original-video workers require one explicit MP4 job", 422)
-        formats = request.app.state.settings.formats
-        if MP4_FORMAT not in formats:
+        if MP4_FORMAT not in request.app.state.settings.enabled_formats:
             reject("Original-video capture is not enabled", 422)
     if len(set(body.formats)) != len(body.formats):
         reject("Duplicate format capability", 422)
-    if any(fmt not in SUPPORTED_FORMATS for fmt in body.formats):
+    if any(fmt not in request.app.state.settings.enabled_formats for fmt in body.formats):
         reject("Unsupported format", 422)
     pipelines = body.pipelines or [DEFAULT_PIPELINE[fmt] for fmt in body.formats]
     if len(set(pipelines)) != len(pipelines):

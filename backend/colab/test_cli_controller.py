@@ -1,5 +1,6 @@
 """CPU protocol checks; independent of live CUDA E2E evidence."""
 import argparse
+import ast
 import base64
 from datetime import datetime, timedelta, timezone
 import io
@@ -244,9 +245,21 @@ class ControllerTests(unittest.TestCase):
             client.post.side_effect = lambda url, **kwargs: request('POST', url, **kwargs)
             client.__enter__.return_value = client
             scripts = []
+            staged_file = root / 'staged.mp4'
 
             def fake_official(args_, script, directory, label):
                 scripts.append((label, script))
+                if label.startswith('stage-'):
+                    if 'write_bytes' in script:
+                        staged_file.write_bytes(b'')
+                    elif 'NOWAY_SHA' in script:
+                        import hashlib
+                        return 'NOWAY_SHA:' + hashlib.sha256(staged_file.read_bytes()).hexdigest()
+                    else:
+                        chunk = ast.literal_eval(script.split('base64.b64decode(')[1].split(')')[0])
+                        with staged_file.open('ab') as stream:
+                            stream.write(base64.b64decode(chunk))
+                    return 'NOWAY_STAGED'
                 (directory / (label + '-runtime.json')).write_text('{"status": "official_runtime_bound"}')
                 if label == 'run':
                     return 'NOWAY_RESULT:' + cli_worker.json.dumps(
@@ -261,6 +274,7 @@ class ControllerTests(unittest.TestCase):
             run_script = dict(scripts)['run']
             self.assertIn('Mock MP4 guest', run_script)  # the mock guest is inlined
             self.assertNotIn('vda-depth', run_script)
+            self.assertIn("'upload_path'", run_script)
             self.assertIn("'passthrough': True", run_script)
             saved = ' '.join(p.read_text() for p in (root / 'evidence').rglob('*') if p.is_file())
             self.assertNotIn('lease', saved)
@@ -269,3 +283,38 @@ class ControllerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+    def test_stage_upload_chunks_and_verifies_hash(self):
+        """A large clip is written in pieces and only accepted if the hash matches."""
+        payload = b'x' * 25
+        fingerprint = cli_worker.hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            args = argparse.Namespace(request_id='request-5')
+            remote = {}
+            scripts = []
+
+            def fake_execute(args_, script, directory_, label):
+                scripts.append((label, script))
+                if 'NOWAY_SHA:' in script:
+                    return 'NOWAY_SHA:' + fingerprint
+                if 'write_bytes' in script:
+                    remote['data'] = b''
+                else:
+                    chunk = script.split('base64.b64decode(')[1].split(')')[0]
+                    remote['data'] += base64.b64decode(ast.literal_eval(chunk))
+                return 'NOWAY_STAGED'
+
+            with patch('cli_worker.execute_remote', side_effect=fake_execute):
+                path = cli_worker.stage_upload(args, payload, fingerprint, directory, chunk_bytes=10)
+            self.assertIn(fingerprint[:12], path)
+            self.assertEqual(remote['data'], payload)
+            self.assertEqual([label for label, _ in scripts][0], 'stage-0')
+            self.assertEqual(len([s for s in scripts if s[0].startswith('stage-')]), 5)
+
+    def test_stage_upload_rejects_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = argparse.Namespace(request_id='request-6')
+            with patch('cli_worker.execute_remote', side_effect=lambda *a: 'NOWAY_SHA:' + '0' * 64):
+                with self.assertRaisesRegex(ValueError, 'Staged upload hash mismatch'):
+                    cli_worker.stage_upload(args, b'abc', 'a' * 64, Path(tmp))
+

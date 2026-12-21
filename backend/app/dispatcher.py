@@ -372,7 +372,11 @@ def main() -> None:
     command_value = os.environ.get("NOWAY_DISPATCH_COMMAND", "")
     if not command_value:
         raise SystemExit("NOWAY_DISPATCH_COMMAND is required (worker capabilities JSON)")
-    capabilities = capabilities_from_env(command_value)
+    try:
+        capabilities = capabilities_from_env(command_value)
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        # Never echo the value: it may contain a path or argument with a token.
+        raise SystemExit(f"NOWAY_DISPATCH_COMMAND is invalid ({type(exc).__name__})")
     job_id = os.environ.get("NOWAY_DISPATCH_JOB_ID") or None
     policy = Policy(
         max_concurrent=int(os.environ.get("NOWAY_DISPATCH_MAX_CONCURRENT", "1")),
