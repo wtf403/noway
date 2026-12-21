@@ -23,4 +23,21 @@ const rail=document.querySelector('#rail'),prev=document.querySelector('#prev'),
 const sync=()=>{prev.disabled=rail.scrollLeft<3;next.disabled=rail.scrollLeft+rail.clientWidth>=rail.scrollWidth-4};
 function shift(dir){const card=rail.querySelector('.tile');rail.scrollBy({left:dir*(card.getBoundingClientRect().width+12),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
 prev.addEventListener('click',()=>shift(-1));next.addEventListener('click',()=>shift(1));rail.addEventListener('scroll',sync,{passive:true});addEventListener('resize',sync);sync();
-document.querySelectorAll('.save').forEach(a=>a.addEventListener('click',e=>{if(a.getAttribute('href')==='#download')a.href=a.querySelector('img').src;}));document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-lang]').forEach(z=>z.setAttribute('aria-pressed',z===b?'true':'false'));document.querySelectorAll('[data-locale]').forEach(a=>a.hidden=a.dataset.locale!==b.dataset.lang)}));</script></body></html>
+document.querySelectorAll('.save').forEach(a=>a.addEventListener('click',e=>{if(a.getAttribute('href')==='#download')a.href=a.querySelector('img').src;}));document.querySelectorAll('[data-lang]').forEach(b=>b.addEventListener('click',()=>{const lang=b.dataset.lang;document.querySelectorAll('[data-lang]').forEach(z=>z.setAttribute('aria-pressed',z.dataset.lang===lang?'true':'false'));document.querySelectorAll('[data-locale]').forEach(a=>a.hidden=a.dataset.locale!==lang)}));</script><section class="nw-stage" id="promo-assets" aria-labelledby="promo-title">
+<h3 id="promo-title">Промо-изображения · Promo images</h3>
+<p><strong>EN/RU.</strong> Три типа изображений для карточки: заголовок продукта (Header), результаты поиска (Search Results) и скриншот версии. Размеры соответствуют требованиям App Store Connect.</p>
+<p><button data-lang="ru" aria-pressed="true">RU</button> <button data-lang="en" aria-pressed="false">EN</button></p>
+<div data-locale="ru">
+<h4>Русский · Header 3840×1646</h4><p><img width="3840" height="1646" loading="lazy" src="noway-assets/header-ru.png" alt="Header на русском: Noway - Твои воспоминания в движении"></p>
+<h4>Русский · Search Results 1920×1280</h4><p><img width="1920" height="1280" loading="lazy" src="noway-assets/search-results-ru.png" alt="Search Results на русском: Найди момент по ощущению"></p>
+<h4>Русский · Скриншот 1170×2532</h4><p><img width="1170" height="2532" loading="lazy" src="noway-assets/screenshot-ru.png" alt="Скриншот на русском: Наклони, чтобы заглянуть"></p>
+</div>
+<div data-locale="en" hidden>
+<h4>English · Header 3840×1646</h4><p><img width="3840" height="1646" loading="lazy" src="noway-assets/header-en.png" alt="English header: Noway - Your memories, in motion"></p>
+<h4>English · Search Results 1920×1280</h4><p><img width="1920" height="1280" loading="lazy" src="noway-assets/search-results-en.png" alt="English search results: Find a memory by what it felt like"></p>
+<h4>English · Screenshot 1170×2532</h4><p><img width="1170" height="2532" loading="lazy" src="noway-assets/screenshot-en.png" alt="English screenshot: Tilt to look around"></p>
+</div>
+<p class="nw-next"><strong>Дальше.</strong> Загрузить эти изображения в App Store Connect: Header и Search Results в разделе Product Page Information, скриншоты в разделе Previews and Screenshots.</p>
+</section>
+<script>document.querySelectorAll('#promo-assets [data-lang]').forEach(function(b){b.onclick=function(){var lang=b.getAttribute('data-lang');document.querySelectorAll('#promo-assets [data-lang]').forEach(function(z){z.setAttribute('aria-pressed', z===b?'true':'false');});document.querySelectorAll('#promo-assets [data-locale]').forEach(function(a){a.hidden=a.getAttribute('data-locale')!==lang;});};});</script>
+</body></html>
