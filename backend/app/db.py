@@ -94,25 +94,64 @@ class Database:
         return connection
 
     def initialize(self) -> None:
+        self._schema_ready = False
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = self.connect()
         try:
-            # WAL is persistent in the database file; set it once here.
-            connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute("PRAGMA foreign_keys = ON")
-            # Bring an older jobs table up to date first: the schema below
-            # creates indexes on columns such a table may still be missing.
+            # WAL must be selected outside a write transaction. A concurrent
+            # first connection can briefly hold the journal-mode transition.
+            self._ensure_wal(connection)
+            # Serialize the schema inspection, additive DDL, index creation,
+            # and startup cleanup across instances/processes on this file.
+            # executescript() can implicitly COMMIT; use individual statements.
+            connection.execute("BEGIN IMMEDIATE")
             has_jobs = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
             ).fetchone() is not None
             if has_jobs:
                 self._migrate(connection)
-            connection.executescript(SCHEMA)
+            self._create_schema(connection)
             self._migrate(connection)
             self._cleanup(connection)
+            connection.execute("COMMIT")
             self._schema_ready = True
+        except BaseException:
+            self._schema_ready = False
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            raise
         finally:
             connection.close()
+
+    @staticmethod
+    def _ensure_wal(connection: sqlite3.Connection) -> None:
+        """Retry only a transient SQLite lock during journal negotiation."""
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                row = connection.execute("PRAGMA journal_mode = WAL").fetchone()
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", None)
+                if (code is None or (code & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                        or time.monotonic() >= deadline):
+                    raise
+                time.sleep(0.05)
+                continue
+            if row is None or str(row[0]).lower() != "wal":
+                raise sqlite3.DatabaseError("WAL journal mode not established")
+            return
+
+    @staticmethod
+    def _create_schema(connection: sqlite3.Connection) -> None:
+        """Execute the static schema without executescript's implicit COMMIT."""
+        statement = ""
+        for line in SCHEMA.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                connection.execute(statement)
+                statement = ""
+        if statement.strip():
+            raise sqlite3.DatabaseError("incomplete schema statement")
 
     @staticmethod
     def _migrate(connection: sqlite3.Connection) -> None:
@@ -138,9 +177,49 @@ class Database:
             connection.execute("ALTER TABLE jobs ADD COLUMN restore_deadline TEXT")
         for name, kind in (("dispatched_at", "REAL"), ("next_attempt_at", "REAL"),
                            ("attempts", "INTEGER NOT NULL DEFAULT 0"),
-                           ("dispatch_requested", "INTEGER NOT NULL DEFAULT 0")):
+                           ("dispatch_requested", "INTEGER NOT NULL DEFAULT 0"),
+                           ("dispatch_generation", "INTEGER NOT NULL DEFAULT 0"),
+                           ("dispatch_reservation_id", "TEXT"),
+                           ("dispatch_claimed_generation", "INTEGER")):
             if name not in columns:
                 connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {kind}")
+        # Existing names alone do not prove the dispatch schema is sound.
+        # Do not silently accept a partial/incompatible prior migration.
+        dispatch_columns = {
+            row["name"]: (row["type"].upper(), row["notnull"], row["dflt_value"], row["pk"])
+            for row in connection.execute("PRAGMA table_info(jobs)").fetchall()
+        }
+        for name, expected in (
+            ("dispatch_generation", ("INTEGER", 1, "0", 0)),
+            ("dispatch_reservation_id", ("TEXT", 0, None, 0)),
+            ("dispatch_claimed_generation", ("INTEGER", 0, None, 0)),
+        ):
+            if dispatch_columns.get(name) != expected:
+                raise sqlite3.DatabaseError(f"incompatible dispatch schema: {name}")
+        # Reservation IDs are internal metadata, not credentials. Enforce
+        # uniqueness among persisted reservations; generation also increases.
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS jobs_dispatch_reservation_id "
+            "ON jobs(dispatch_reservation_id) WHERE dispatch_reservation_id IS NOT NULL"
+        )
+        index = next((
+            row for row in connection.execute("PRAGMA index_list(jobs)").fetchall()
+            if row["name"] == "jobs_dispatch_reservation_id"
+        ), None)
+        indexed_columns = [
+            row["name"] for row in connection.execute(
+                "PRAGMA index_info(jobs_dispatch_reservation_id)"
+            ).fetchall()
+        ]
+        definition = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='jobs_dispatch_reservation_id'"
+        ).fetchone()
+        sql = " ".join(str(definition[0]).lower().split()) if definition is not None else ""
+        if (index is None or index["unique"] != 1 or index["partial"] != 1
+                or indexed_columns != ["dispatch_reservation_id"]
+                or sql != ("create unique index jobs_dispatch_reservation_id "
+                           "on jobs(dispatch_reservation_id) where dispatch_reservation_id is not null")):
+            raise sqlite3.DatabaseError("incompatible dispatch reservation index")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS jobs_owner ON jobs(owner)"
         )

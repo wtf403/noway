@@ -5,13 +5,20 @@ import sys
 import textwrap
 import time
 import uuid
+from types import SimpleNamespace
 from datetime import datetime, timezone
 
 import pytest
 
 from app.db import Database
-from app.dispatcher import (Capability, Controller, Policy, capability_for, record_exit,
+from app.dispatcher import (Capability, Controller, Policy, Reservation, capability_for, record_exit,
                             record_launch_failure, recover_expired_leases, reserve)
+
+@pytest.fixture
+def settings(tmp_path):
+    """Dispatcher tests need only fabricated metadata, not ffmpeg/media fixtures."""
+    return SimpleNamespace(db_path=tmp_path / "state" / "fixture.sqlite3")
+
 
 DEPTH = Capability(format="depth-video-v1", pipeline="vda-depth-v1",
                    command=(sys.executable, "-c", "pass", "{job_id}"))
@@ -75,8 +82,9 @@ def test_retry_cleared_reservation_is_eligible_again(settings):
     job_id = _queue_job(settings, mark=True)
     db = _db(settings)
     policy = Policy(backoff_seconds=0, max_attempts=3)
-    assert reserve(db, policy, [DEPTH], job_id=None, active=set())
-    record_exit(db, job_id, code=1, policy=policy)  # clears dispatched_at, sets backoff
+    picked = reserve(db, policy, [DEPTH], job_id=None, active=set())
+    assert picked
+    assert record_exit(db, Reservation.from_job(picked[0]), code=1, policy=policy)  # clears dispatched_at, sets backoff
     assert reserve(db, policy, [DEPTH], job_id=None, active=set()), "retry must be selectable"
 
 
@@ -116,15 +124,15 @@ def test_exit_without_claim_retries_then_fails_visibly(settings):
     job_id = _queue_job(settings)
     db = _db(settings)
     policy = Policy(max_attempts=2, backoff_seconds=0)
-    with db.transaction() as con:
-        con.execute("UPDATE jobs SET attempts=1 WHERE id=?", (job_id,))
-    record_exit(db, job_id, code=1, policy=policy)
+    picked = reserve(db, policy, [DEPTH], job_id=job_id, active=set())
+    assert picked
+    assert record_exit(db, Reservation.from_job(picked[0]), code=1, policy=policy)
     with db.read() as con:
         row = con.execute("SELECT status,dispatched_at FROM jobs WHERE id=?", (job_id,)).fetchone()
     assert row["status"] == "queued" and row["dispatched_at"] is None
-    with db.transaction() as con:
-        con.execute("UPDATE jobs SET attempts=2 WHERE id=?", (job_id,))
-    record_exit(db, job_id, code=1, policy=policy)
+    picked = reserve(db, policy, [DEPTH], job_id=job_id, active=set())
+    assert picked
+    assert record_exit(db, Reservation.from_job(picked[0]), code=1, policy=policy)
     with db.read() as con:
         row = con.execute("SELECT status,error FROM jobs WHERE id=?", (job_id,)).fetchone()
     assert row["status"] == "failed" and "Retry when a worker is available" in row["error"]
@@ -133,9 +141,11 @@ def test_exit_without_claim_retries_then_fails_visibly(settings):
 def test_claimed_job_not_touched_by_exit(settings):
     job_id = _queue_job(settings)
     db = _db(settings)
+    picked = reserve(db, Policy(), [DEPTH], job_id=job_id, active=set())
+    assert picked
     with db.transaction() as con:
         con.execute("UPDATE jobs SET status='processing' WHERE id=?", (job_id,))
-    record_exit(db, job_id, code=1, policy=Policy())
+    assert not record_exit(db, Reservation.from_job(picked[0]), code=1, policy=Policy())
     with db.read() as con:
         assert con.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()["status"] == "processing"
 
@@ -180,9 +190,10 @@ def test_initialize_drops_leases_of_non_processing_jobs(settings):
 def test_launch_failure_is_recorded(settings):
     job_id = _queue_job(settings)
     db = _db(settings)
-    with db.transaction() as con:
-        con.execute("UPDATE jobs SET attempts=1 WHERE id=?", (job_id,))
-    record_launch_failure(db, job_id, Policy(max_attempts=2, backoff_seconds=120), "ENOENT")
+    policy = Policy(max_attempts=2, backoff_seconds=120)
+    picked = reserve(db, policy, [DEPTH], job_id=job_id, active=set())
+    assert picked
+    assert record_launch_failure(db, Reservation.from_job(picked[0]), policy, "ENOENT")
     with db.read() as con:
         row = con.execute("SELECT status,next_attempt_at FROM jobs WHERE id=?", (job_id,)).fetchone()
     assert row["status"] == "queued" and row["next_attempt_at"] is not None
@@ -272,8 +283,8 @@ def test_timeout_terminates_worker_and_records_exit(settings, tmp_path):
     controller = Controller(_db(settings), Policy(launch_spacing=0, max_attempts=2),
                             [capability], tmp_path)
     controller.tick()
-    process, started, _ = controller.running[job_id]
-    controller.running[job_id] = (process, started - 4000, None)  # past timeout
+    process, started, _, reservation = controller.running[job_id]
+    controller.running[job_id] = (process, started - 4000, None, reservation)  # past timeout
     controller.poll(now=time.time())
     assert not controller.running
     assert process.poll() is not None, "timed-out worker must be killed"
@@ -298,3 +309,203 @@ def test_launch_error_keeps_job_queued_with_backoff(settings, tmp_path):
     with controller.db.read() as con:
         row = con.execute("SELECT status, attempts, next_attempt_at FROM jobs WHERE id=?", (job_id,)).fetchone()
     assert row["status"] == "queued" and row["attempts"] == 1 and row["next_attempt_at"]
+
+# Actual dispatcher/database entrypoints on fabricated metadata.
+def _row(db, job_id):
+    with db.read() as con:
+        return dict(con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+
+
+def _reserve(db, job_id, *, now=100, policy=Policy(max_attempts=3, backoff_seconds=0, reservation_seconds=60)):
+    picked = reserve(db, policy, [DEPTH], job_id=job_id, active=set(), now=now)
+    assert picked
+    assert picked[0]["dispatched_at"] == now
+    return Reservation.from_job(picked[0])
+
+
+@pytest.mark.parametrize("callback", ["exit", "launch"])
+def test_stale_dispatch_cannot_touch_replacement_generation(settings, callback):
+    job = _queue_job(settings)
+    db = _db(settings)
+    first = _reserve(db, job)
+    second = _reserve(_db(settings), job, now=161)
+    assert second.generation == first.generation + 1
+    assert first.reservation_id != second.reservation_id
+    before = _row(db, job)
+    policy = Policy(max_attempts=2)
+    if callback == "exit":
+        assert not record_exit(db, first, code=1, policy=policy)
+    else:
+        assert not record_launch_failure(db, first, policy, "fixture failure")
+    assert _row(db, job) == before
+    assert record_launch_failure(db, second, policy, "fixture failure")
+    assert _row(db, job)["status"] == "failed"
+    assert _row(db, job)["dispatch_reservation_id"] is None
+
+
+def test_reservation_identity_cannot_be_swapped_between_jobs(settings):
+    one, two = _queue_job(settings), _queue_job(settings)
+    db = _db(settings)
+    a, b = _reserve(db, one), _reserve(db, two)
+    assert a.generation == b.generation
+    before = _row(db, two)
+    # Different fabricated job, same generation: identity must also match.
+    forged = Reservation(two, b.generation, a.reservation_id)
+    assert not record_exit(db, forged, code=1, policy=Policy())
+    assert _row(db, two) == before
+
+
+@pytest.mark.parametrize("state", ["archive", "malformed_archive", "cancel", "retry"])
+def test_revoked_or_retried_reservation_never_changes_job(settings, state):
+    job = _queue_job(settings)
+    db = _db(settings)
+    reservation = _reserve(db, job)
+    with db.transaction() as con:
+        if state in ("archive", "malformed_archive"):
+            con.execute("UPDATE jobs SET deleted_at=? WHERE id=?", ("2026-12-21T00:00:00Z" if state == "archive" else "", job))
+        elif state == "cancel":
+            con.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job,))
+        else:
+            # Existing retry resets attempts and dispatched_at, not generation.
+            con.execute("UPDATE jobs SET attempts=0,dispatched_at=NULL WHERE id=?", (job,))
+    before = _row(db, job)
+    assert not record_launch_failure(db, reservation, Policy(), "fixture failure")
+    assert _row(db, job) == before
+
+
+def test_duplicate_callback_is_consumed_once(settings):
+    job = _queue_job(settings)
+    db = _db(settings)
+    reservation = _reserve(db, job)
+    assert record_exit(db, reservation, code=1, policy=Policy(), now=101)
+    before = _row(db, job)
+    assert not record_launch_failure(db, reservation, Policy(), "duplicate", now=102)
+    assert _row(db, job) == before
+
+
+def test_legacy_without_reservation_never_acquires_callback_identity(settings):
+    job = _queue_job(settings, attempts=1)
+    db = _db(settings)
+    before = _row(db, job)
+    assert before["dispatch_generation"] == 0
+    assert before["dispatch_reservation_id"] is None
+    assert not record_exit(db, Reservation(job, 1, "a" * 32), code=1, policy=Policy())
+    assert not record_exit(db, job, code=1, policy=Policy())  # obsolete caller is not authority
+    assert _row(db, job) == before
+
+
+def test_claim_marker_survives_lease_cleanup_and_denies_late_callback(settings, monkeypatch):
+    from app import worker
+    job = _queue_job(settings)
+    db = _db(settings)
+    reservation = _reserve(db, job)
+    # Call actual metadata claim handler, no HTTP/app/credentials or actual
+    # worker. Its returned lease marker cannot authenticate anything.
+    monkeypatch.setattr(worker.secrets, "token_urlsafe", lambda _: "fixture-not-a-real-lease")
+    fake_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+        database=db, settings=SimpleNamespace(enabled_formats=("depth-video-v1",), lease_seconds=1))))
+    response = worker.claim(fake_request, worker.Claim(worker_id="fixture-worker",
+        formats=["depth-video-v1"], pipelines=["vda-depth-v1"], job_id=job,
+        dispatch_generation=reservation.generation, dispatch_reservation_id=reservation.reservation_id))
+    assert response["job_id"] == job
+    assert _row(db, job)["dispatch_claimed_generation"] == reservation.generation
+    with db.transaction() as con:
+        # Simulate requeue before ordinary lease cleanup; old reservation stays.
+        con.execute("UPDATE jobs SET status='queued' WHERE id=?", (job,))
+    db = _db(settings)
+    with db.read() as con:
+        assert con.execute("SELECT COUNT(*) FROM worker_leases WHERE job_id=?", (job,)).fetchone()[0] == 0
+    before = _row(db, job)
+    assert before["dispatch_claimed_generation"] == reservation.generation
+    assert not record_launch_failure(db, reservation, Policy(max_attempts=1), "fixture failure")
+    assert _row(db, job) == before
+
+
+def test_controller_poll_retains_captured_reservation_identity(settings, tmp_path):
+    job = _queue_job(settings)
+    db = _db(settings)
+    policy = Policy(max_attempts=2, reservation_seconds=60)
+    first = _reserve(db, job, policy=policy)
+    controller = Controller(db, policy, [DEPTH], tmp_path)
+    fake_process = SimpleNamespace(poll=lambda: 1)
+    controller.running[job] = (fake_process, 100, None, first)
+    second = _reserve(_db(settings), job, now=161, policy=policy)
+    before = _row(db, job)
+    controller.poll(now=162)
+    assert not controller.running
+    assert _row(db, job) == before
+    assert second.generation == 2
+
+
+def test_model_projection_accepts_new_bookkeeping_without_client_grant(settings):
+    from app.service import JobRecord, JobService
+    job = _queue_job(settings)
+    db = _db(settings)
+    reservation = _reserve(db, job)
+    record = JobRecord(**_row(db, job))
+    assert record.dispatch_generation == reservation.generation
+    assert record.dispatch_reservation_id == reservation.reservation_id
+    assert record.dispatch_claimed_generation is None
+    service = JobService(SimpleNamespace(processing_mode="external", demo_seconds=0), db, None)
+    payload = service.to_job(record).model_dump()
+    assert payload["status"] == "queued" and payload["scene"] is None
+    assert not {"dispatch_generation", "dispatch_reservation_id", "dispatch_claimed_generation", "original_preview"} & set(payload)
+
+
+@pytest.mark.parametrize("contradiction", ["lease", "result", "malformed_claim"])
+def test_contradictory_metadata_denies_callback(settings, contradiction):
+    job = _queue_job(settings)
+    db = _db(settings)
+    reservation = _reserve(db, job)
+    with db.transaction() as con:
+        if contradiction == "lease":
+            con.execute("INSERT INTO worker_leases(job_id,token_hash,worker_id,expires_at,attempt) VALUES(?,?,?,?,1)",
+                        (job, "nonusable-hash-marker", "fictional-worker", 1.0))
+        elif contradiction == "result":
+            con.execute("INSERT INTO worker_results(job_id,manifest_file,source_file,receipt) VALUES(?,?,?,?)",
+                        (job, "fictional-manifest", "fictional-source", "{}"))
+        else:
+            con.execute("UPDATE jobs SET dispatch_claimed_generation='invalid' WHERE id=?", (job,))
+    before = _row(db, job)
+    assert not record_exit(db, reservation, code=1, policy=Policy())
+    assert _row(db, job) == before
+
+
+@pytest.mark.parametrize("marker", ["", "2026-12-21T00:00:00Z"])
+def test_archived_queued_job_is_not_reservable_or_claimable(settings, monkeypatch, marker):
+    from app import worker
+    job = _queue_job(settings, mark=True)
+    db = _db(settings)
+    with db.transaction() as con:
+        con.execute("UPDATE jobs SET deleted_at=? WHERE id=?", (marker, job))
+    before = _row(db, job)
+    assert reserve(db, Policy(), [DEPTH], job_id=job, active=set()) is None
+    assert reserve(db, Policy(), [DEPTH], job_id=None, active=set()) is None
+    monkeypatch.setattr(worker.secrets, "token_urlsafe", lambda _: "fixture-not-a-real-lease")
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
+        database=db, settings=SimpleNamespace(enabled_formats=("depth-video-v1",), lease_seconds=1))))
+    response = worker.claim(request, worker.Claim(worker_id="fixture-worker",
+        formats=["depth-video-v1"], pipelines=["vda-depth-v1"], job_id=job))
+    assert response.status_code == 204
+    assert _row(db, job) == before
+
+
+def test_generation_migration_does_not_infer_old_reservation_or_claim(settings):
+    job = _queue_job(settings)
+    db = _db(settings)
+    # Fabricate the prior schema by removing only the new additive metadata
+    # from this isolated fixture, retaining an old dispatched row.
+    with db.transaction() as con:
+        con.execute("DROP INDEX jobs_dispatch_reservation_id")
+        for column in ("dispatch_generation", "dispatch_reservation_id", "dispatch_claimed_generation"):
+            con.execute(f"ALTER TABLE jobs DROP COLUMN {column}")
+        con.execute("UPDATE jobs SET dispatched_at=100, attempts=1 WHERE id=?", (job,))
+    migrated = _db(settings)
+    row = _row(migrated, job)
+    assert row["dispatched_at"] == 100 and row["attempts"] == 1
+    assert row["dispatch_generation"] == 0 and row["dispatch_reservation_id"] is None
+    assert row["dispatch_claimed_generation"] is None
+    assert not record_launch_failure(migrated, Reservation(job, 1, "a" * 32), Policy(), "old callback")
+    assert _row(migrated, job) == row
+    fresh = _reserve(migrated, job, now=161)
+    assert fresh.generation == 1

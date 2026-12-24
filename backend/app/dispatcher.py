@@ -30,8 +30,10 @@ import logging
 import os
 import shlex
 import signal
+import string
 import subprocess
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -71,6 +73,47 @@ class Policy:
                 and 60 <= self.reservation_seconds <= 7200
                 and 300 <= self.timeout_seconds <= 7200 and 1 <= self.poll_seconds <= 120):
             raise ValueError("Invalid dispatcher limits")
+
+
+@dataclass(frozen=True)
+class Reservation:
+    """Internal callback identity captured from the committed reservation.
+
+    Not a worker credential or proof of no prior worker. Old, untracked rows
+    never acquire a callback identity merely by being read.
+    """
+    job_id: str
+    generation: int
+    reservation_id: str
+
+    @classmethod
+    def from_job(cls, job: dict) -> Reservation:
+        return cls(job["id"], job["dispatch_generation"], job["dispatch_reservation_id"])
+
+
+def _current_unclaimed_reservation(con, reservation: Reservation):
+    # A callback from an old process must not mutate a newer reservation. A
+    # worker's claim marker survives deletion of its ephemeral lease.
+    if (not isinstance(reservation, Reservation)
+            or type(reservation.generation) is not int
+            or not 1 <= reservation.generation < 2**63
+            or not isinstance(reservation.reservation_id, str)
+            or len(reservation.reservation_id) != 32
+            or any(c not in "0123456789abcdef" for c in reservation.reservation_id)):
+        return None
+    return con.execute(
+        """SELECT attempts FROM jobs j
+           WHERE id=? AND status='queued' AND deleted_at IS NULL AND seed_demo=0
+             AND dispatch_generation=? AND dispatch_reservation_id=?
+             AND dispatched_at IS NOT NULL
+             AND (dispatch_claimed_generation IS NULL
+                  OR (typeof(dispatch_claimed_generation)='integer'
+                      AND dispatch_claimed_generation >= 0
+                      AND dispatch_claimed_generation < dispatch_generation))
+             AND NOT EXISTS (SELECT 1 FROM worker_leases l WHERE l.job_id=j.id)
+             AND NOT EXISTS (SELECT 1 FROM worker_results r WHERE r.job_id=j.id)""",
+        (reservation.job_id, reservation.generation, reservation.reservation_id),
+    ).fetchone()
 
 
 def _columns(con) -> set[str]:
@@ -155,14 +198,14 @@ def reserve(db: Database, policy: Policy, capabilities: list[Capability], *,
             # An explicit job id is the operator's selection: it bypasses the
             # dispatch_requested marker but not reservation, backoff or leases.
             rows = con.execute(
-                f"""SELECT * FROM jobs WHERE id=? AND status='queued' {not_batched}
+                f"""SELECT * FROM jobs WHERE id=? AND status='queued' AND deleted_at IS NULL AND seed_demo=0 {not_batched}
                     AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
                     AND (dispatched_at IS NULL OR dispatched_at < ?)""",
                 (job_id, now, now - policy.reservation_seconds),
             ).fetchall()
         else:
             rows = con.execute(
-                f"""SELECT * FROM jobs WHERE status='queued' {not_batched}
+                f"""SELECT * FROM jobs WHERE status='queued' AND deleted_at IS NULL AND seed_demo=0 {not_batched}
                     -- dispatch_requested is the persistent operator marker; a
                     -- retry clears only the reservation, never eligibility
                     AND dispatch_requested=1
@@ -190,12 +233,20 @@ def reserve(db: Database, policy: Policy, capabilities: list[Capability], *,
             ).fetchone()
             if leased:
                 continue
+            generation = row["dispatch_generation"]
+            if type(generation) is not int or not 0 <= generation < 2**63 - 1:
+                continue
+            reservation_id = uuid.uuid4().hex
             con.execute(
-                "UPDATE jobs SET dispatched_at=?, attempts=attempts+1, updated_at=? WHERE id=?",
-                (now, isoformat(utcnow()), row["id"]),
+                """UPDATE jobs SET dispatched_at=?, attempts=attempts+1, updated_at=?,
+                   dispatch_generation=?, dispatch_reservation_id=? WHERE id=?""",
+                (now, isoformat(utcnow()), generation + 1, reservation_id, row["id"]),
             )
+            # Return the committed generation and timestamp, not the preimage.
             reserved = dict(row)
-            reserved["attempts"] = row["attempts"] + 1
+            reserved.update(attempts=row["attempts"] + 1, dispatched_at=now,
+                            dispatch_generation=generation + 1,
+                            dispatch_reservation_id=reservation_id)
             if unsupported:
                 fail_unsupported(db, *unsupported)
             return reserved, capability
@@ -204,52 +255,61 @@ def reserve(db: Database, policy: Policy, capabilities: list[Capability], *,
     return None
 
 
-def record_exit(db: Database, job_id: str, *, code: int, policy: Policy,
-                now: Optional[float] = None) -> None:
-    """After a worker exits, retry (with backoff) or fail the job visibly."""
+def record_exit(db: Database, reservation: Reservation, *, code: int, policy: Policy,
+                now: Optional[float] = None) -> bool:
+    """Retry/fail only the captured, still current unclaimed reservation."""
     now = time.time() if now is None else now
     with db.transaction() as con:
-        row = con.execute("SELECT status, attempts FROM jobs WHERE id=?", (job_id,)).fetchone()
-        if row is None or row["status"] != "queued":
-            return
+        row = _current_unclaimed_reservation(con, reservation)
+        if row is None:
+            return False
+        job_id = reservation.job_id
         if row["attempts"] >= policy.max_attempts:
             stamp = isoformat(utcnow())
             con.execute(
                 """UPDATE jobs SET status='failed',
                    error='No worker completed this video after retries. Retry when a worker is available.',
-                   finished_at=?, updated_at=? WHERE id=? AND status='queued'""",
+                   finished_at=?, updated_at=?, dispatched_at=NULL,
+                   dispatch_reservation_id=NULL, next_attempt_at=NULL
+                   WHERE id=? AND status='queued'""",
                 (stamp, stamp, job_id),
             )
             log.warning("Job %s failed after %s attempts (last exit %s)", job_id, row["attempts"], code)
         else:
             delay = policy.backoff_seconds * (2 ** max(0, row["attempts"] - 1))
             con.execute(
-                "UPDATE jobs SET dispatched_at=NULL, next_attempt_at=? WHERE id=? AND status='queued'",
+                """UPDATE jobs SET dispatched_at=NULL, dispatch_reservation_id=NULL,
+                   next_attempt_at=? WHERE id=? AND status='queued'""",
                 (now + delay if delay else None, job_id),
             )
             log.warning("Job %s worker exited %s; retry in %ss", job_id, code, delay)
+        return True
 
 
-def record_launch_failure(db: Database, job_id: str, policy: Policy, error: str,
-                          now: Optional[float] = None) -> None:
-    """Popen failed: keep the attempt and back off instead of silently dropping."""
+def record_launch_failure(db: Database, reservation: Reservation, policy: Policy, error: str,
+                          now: Optional[float] = None) -> bool:
+    """A Popen callback can update only its own unclaimed reservation."""
     now = time.time() if now is None else now
     with db.transaction() as con:
-        row = con.execute("SELECT attempts FROM jobs WHERE id=?", (job_id,)).fetchone()
+        row = _current_unclaimed_reservation(con, reservation)
         if row is None:
-            return
+            return False
+        job_id = reservation.job_id
         if row["attempts"] >= policy.max_attempts:
             stamp = isoformat(utcnow())
             con.execute(
-                """UPDATE jobs SET status='failed', error=?, finished_at=?, updated_at=?
+                """UPDATE jobs SET status='failed', error=?, finished_at=?, updated_at=?,
+                   dispatched_at=NULL, dispatch_reservation_id=NULL, next_attempt_at=NULL
                    WHERE id=? AND status='queued'""",
                 (f"Worker could not be started: {error}", stamp, stamp, job_id),
             )
         else:
             con.execute(
-                "UPDATE jobs SET dispatched_at=NULL, next_attempt_at=? WHERE id=? AND status='queued'",
+                """UPDATE jobs SET dispatched_at=NULL, dispatch_reservation_id=NULL,
+                   next_attempt_at=? WHERE id=? AND status='queued'""",
                 (now + policy.backoff_seconds if policy.backoff_seconds else None, job_id),
             )
+        return True
 
 
 def _terminate(process: subprocess.Popen) -> None:
@@ -285,12 +345,14 @@ class Controller:
         # (format, rollout cutoff): after the smoke trial, new uploads of this
         # format are admitted automatically; older ones are never touched.
         self.auto_admit = auto_admit
-        self.running: dict[str, tuple[subprocess.Popen, float, Optional[Path]]] = {}
+        self.running: dict[str, tuple[subprocess.Popen, float, Optional[Path], Reservation]] = {}
         self.last_launch = float("-inf")
 
     def _launch(self, job: dict, capability: Capability) -> None:
+        reservation = Reservation.from_job(job)
         command = [part.format(job_id=job["id"], format=job["format"],
-                               pipeline=job["pipeline"]) for part in capability.command]
+                               pipeline=job["pipeline"],dispatch_generation=reservation.generation,
+                               dispatch_reservation_id=reservation.reservation_id) for part in capability.command]
         log_path = None
         handle = subprocess.DEVNULL
         if self.evidence:
@@ -303,31 +365,31 @@ class Controller:
                                        start_new_session=True)
         except OSError as exc:
             # The reservation must not be lost: record the failed attempt.
-            record_launch_failure(self.db, job["id"], self.policy, type(exc).__name__)
+            record_launch_failure(self.db, reservation, self.policy, type(exc).__name__)
             log.error("Launch failed for job %s (%s)", job["id"], type(exc).__name__)
             return
         finally:
             if log_path:
                 handle.close()
         self.last_launch = time.time()
-        self.running[job["id"]] = (process, self.last_launch, log_path)
+        self.running[job["id"]] = (process, self.last_launch, log_path, reservation)
         log.info("Launched worker pid %s for job %s (%s/%s)", process.pid, job["id"],
                  job["format"], job["pipeline"])
 
     def poll(self, now: Optional[float] = None) -> None:
         now = time.time() if now is None else now
         finished = []
-        for job_id, (process, started, _) in self.running.items():
+        for job_id, (process, started, _, reservation) in self.running.items():
             code = process.poll()
             if code is None and now - started > self.policy.timeout_seconds:
                 _terminate(process)
                 code = process.returncode
                 log.warning("Job %s worker timed out after %ss", job_id, self.policy.timeout_seconds)
             if code is not None:
-                finished.append((job_id, code))
-        for job_id, code in finished:
+                finished.append((job_id, code, reservation))
+        for job_id, code, reservation in finished:
             del self.running[job_id]
-            record_exit(self.db, job_id, code=code, policy=self.policy, now=now)
+            record_exit(self.db, reservation, code=code, policy=self.policy, now=now)
 
     def tick(self, *, job_id: Optional[str] = None, now: Optional[float] = None) -> None:
         now = time.time() if now is None else now
@@ -346,7 +408,7 @@ class Controller:
             self._launch(job, capability)
 
     def shutdown(self) -> None:
-        for process, _, _ in self.running.values():
+        for process, _, _, _ in self.running.values():
             _terminate(process)
         self.running.clear()
 
@@ -356,8 +418,14 @@ def capabilities_from_env(value: str) -> list[Capability]:
     entries = json.loads(value)
     if not isinstance(entries, list) or not entries:
         raise ValueError("Capabilities must be a non-empty JSON list")
-    return [Capability(format=e["format"], pipeline=e["pipeline"],
+    capabilities = [Capability(format=e["format"], pipeline=e["pipeline"],
                        command=tuple(e["command"])) for e in entries]
+    for cap in capabilities:
+        fields = {field for part in cap.command for _, field, spec, conv in string.Formatter().parse(part)
+                  if field is not None and spec == "" and conv is None}
+        if not {"job_id", "dispatch_generation", "dispatch_reservation_id"} <= fields:
+            raise ValueError("Worker command must carry job and reservation identity")
+    return capabilities
 
 
 def main() -> None:

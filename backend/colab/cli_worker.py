@@ -184,8 +184,23 @@ def allocation_readiness(provider, job_id, store):
     return True, 'ready'
 
 
+def dispatch_claim_identity(args):
+    """Return a complete explicit reservation pair, or an ordinary manual claim."""
+    expected_job_id = getattr(args, 'expected_job_id', None)
+    generation = getattr(args, 'dispatch_generation', None)
+    reservation_id = getattr(args, 'dispatch_reservation_id', None)
+    if generation is None and reservation_id is None:
+        return {}
+    if (not isinstance(expected_job_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', expected_job_id)
+            or type(generation) is not int or not 1 <= generation <= 2**63 - 1
+            or not isinstance(reservation_id, str) or not re.fullmatch(r'[0-9a-f]{32}', reservation_id)):
+        raise ValueError('Incomplete dispatch reservation identity')
+    return dict(dispatch_generation=generation, dispatch_reservation_id=reservation_id)
+
+
 def claim_one(args):
     """Claim exactly one job, or none. Returns (client, lease) or (None, None)."""
+    identity = dispatch_claim_identity(args)
     # Read-only readiness check: if an earlier request for this job was already
     # issued, allocation could only reconcile, so do not claim and burn it.
     if getattr(args, 'provider', None) is not None:
@@ -218,6 +233,7 @@ def claim_one(args):
     claimed_format = 'mp4-v1' if mock_mp4 else 'depth-video-v1'
     claim_body = dict(worker_id='colab-cli-bounded', formats=[claimed_format], pipelines=[pipeline])
     expected_job_id = getattr(args, 'expected_job_id', None)
+    claim_body.update(identity)
     if expected_job_id:
         # Ask the server for this exact job so a different FIFO job is never
         # claimed and then abandoned with an expiring lease.
@@ -227,6 +243,10 @@ def claim_one(args):
         client.close()
         return None, None
     lease = claim.json()
+    if identity and (not isinstance(lease, dict) or type(lease.get('dispatch_generation')) is not int
+                     or any(lease.get(key) != value for key, value in identity.items())):
+        client.close()
+        raise RuntimeError('Worker claim did not confirm the requested dispatch reservation')
     job_id = lease['job_id']
     if expected_job_id and job_id != expected_job_id:
         client.close()
@@ -438,6 +458,8 @@ def main():
     p.add_argument('--backend', default='http://127.0.0.1:8001')
     p.add_argument('--token-file', type=Path, required=True)
     p.add_argument('--expected-job-id')
+    p.add_argument('--dispatch-generation', type=int)
+    p.add_argument('--dispatch-reservation-id')
     p.add_argument('--session', default='noway-depth-t4')
     p.add_argument('--request-id',
                    help='confirmed official runtime request; selects the runtime-proxy executor')
@@ -464,6 +486,10 @@ def main():
                    help='operator only: forget an issued request after verifying it is terminal')
     p.add_argument('--evidence', type=Path, default=Path(__file__).with_name('evidence') / 'requests')
     a = p.parse_args()
+    try:
+        dispatch_claim_identity(a)
+    except ValueError as exc:
+        p.error(str(exc))
     # Only spatial mode archives repository sources; the mock MP4 path never needs a checkout.
     if a.repo is None and not a.mock_mp4:
         parents = Path(__file__).resolve().parents

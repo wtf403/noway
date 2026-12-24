@@ -83,6 +83,9 @@ class Claim(BaseModel):
     #: Optional: claim this specific queued job (selected trial dispatch).
     #: If it is not eligible the claim returns 204, never a different job.
     job_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    # Paired, internal dispatch identity. Never accepted for an implicit FIFO claim.
+    dispatch_generation: Optional[int] = Field(default=None, strict=True, ge=1, le=2**63 - 1)
+    dispatch_reservation_id: Optional[str] = Field(default=None, strict=True, min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
     #: An original-video fixture worker must claim exactly one explicit MP4
     #: job. It never claims a batch: no GPU allocation is implied for MP4.
     #: The batch filter itself lives in dispatch-owned code.
@@ -100,6 +103,9 @@ class Failure(BaseModel):
 
 @router.post("/v1/worker/claim", dependencies=[Depends(authenticate)])
 def claim(request: Request, body: Claim):
+    bound = body.dispatch_generation is not None or body.dispatch_reservation_id is not None
+    if bound and (body.job_id is None or body.dispatch_generation is None or body.dispatch_reservation_id is None):
+        reject("Dispatch claim requires an explicit job and complete reservation identity", 422)
     if MP4_FORMAT in body.formats:
         if body.formats != [MP4_FORMAT] or body.job_id is None:
             reject("Original-video workers require one explicit MP4 job", 422)
@@ -119,18 +125,48 @@ def claim(request: Request, body: Claim):
     expires = now + request.app.state.settings.lease_seconds
     token = secrets.token_urlsafe(32)
     with db.transaction() as con:
-        con.execute("""UPDATE jobs SET status='queued',progress=0,updated_at=?
-                       WHERE status='processing' AND id IN
-                       (SELECT job_id FROM worker_leases WHERE expires_at<=?)""", (isoformat(utcnow()), now))
+        # Legacy/manual workers may only claim jobs which have never been
+        # dispatched. A previous or ambiguous reservation cannot downgrade to
+        # legacy after a launch failure, retry, or a migration.
+        legacy = """typeof(j.dispatch_generation)='integer' AND j.dispatch_generation=0
+                    AND j.dispatch_reservation_id IS NULL AND j.dispatched_at IS NULL
+                    AND j.dispatch_requested=0 AND j.attempts=0
+                    AND (j.dispatch_claimed_generation IS NULL
+                         OR (typeof(j.dispatch_claimed_generation)='integer' AND j.dispatch_claimed_generation=0))"""
+        if not bound:
+            # Existing manual worker lease retry behavior, only within its own
+            # legacy scope. A dispatched lease is recovered by the dispatcher,
+            # then requires a new reservation generation.
+            legacy_recovery = legacy.replace("j.", "")
+            selected_recovery = " AND id=?" if body.job_id is not None else ""
+            con.execute(f"""UPDATE jobs SET status='queued',progress=0,updated_at=?
+                            WHERE status='processing' AND {legacy_recovery}{selected_recovery}
+                            AND id IN (SELECT job_id FROM worker_leases WHERE expires_at<=?)""",
+                        [isoformat(utcnow())] + ([body.job_id] if body.job_id is not None else []) + [now])
         slots = ",".join("?" for _ in body.formats)
         pipes = ",".join("?" for _ in pipelines)
-        # FIFO by default; an explicit job_id narrows the same eligibility
-        # query so format/pipeline capability checks still apply to it.
         selected = " AND j.id=?" if body.job_id is not None else ""
+        if bound:
+            identity = """typeof(j.dispatch_generation)='integer' AND j.dispatch_generation=?
+                     AND j.dispatch_reservation_id=? AND j.dispatched_at IS NOT NULL
+                     AND (j.next_attempt_at IS NULL OR j.next_attempt_at <= ?)
+                     AND (j.dispatch_claimed_generation IS NULL OR
+                          (typeof(j.dispatch_claimed_generation)='integer'
+                           AND j.dispatch_claimed_generation>=0
+                           AND j.dispatch_claimed_generation<j.dispatch_generation))
+                     AND NOT EXISTS (SELECT 1 FROM worker_leases l WHERE l.job_id=j.id)
+                     AND NOT EXISTS (SELECT 1 FROM worker_results r WHERE r.job_id=j.id)"""
+            identity_args = [body.dispatch_generation, body.dispatch_reservation_id, now]
+        else:
+            identity, identity_args = legacy, []
+        # Selection and consumption are under the same BEGIN IMMEDIATE. A
+        # wrong or obsolete bound request returns idle without mutating rows.
         row = con.execute(f"""SELECT j.id,j.format,j.pipeline,u.sha256,u.size FROM jobs j JOIN uploads u ON u.job_id=j.id
-                              WHERE j.status='queued' AND j.format IN ({slots}) AND j.pipeline IN ({pipes}){selected}
+                              WHERE j.status='queued' AND j.deleted_at IS NULL AND j.seed_demo=0
+                              AND j.format IN ({slots}) AND j.pipeline IN ({pipes}){selected}
+                              AND {identity}
                               ORDER BY j.created_at,j.id LIMIT 1""",
-                          body.formats + pipelines + ([body.job_id] if body.job_id is not None else [])).fetchone()
+                          body.formats + pipelines + ([body.job_id] if body.job_id is not None else []) + identity_args).fetchone()
         if row is None:
             return Response(status_code=204)
         con.execute("""INSERT INTO worker_leases(job_id,token_hash,worker_id,expires_at,attempt)
@@ -138,12 +174,21 @@ def claim(request: Request, body: Claim):
                        token_hash=excluded.token_hash,worker_id=excluded.worker_id,
                        expires_at=excluded.expires_at,attempt=worker_leases.attempt+1""",
                     (row["id"], token_hash(token), body.worker_id, expires))
-        con.execute("UPDATE jobs SET status='processing',progress=0,updated_at=? WHERE id=?",
+        # Consumption is durable in the same transaction as the lease. For
+        # bound claims, the selected row matched the exact committed identity.
+        con.execute("""UPDATE jobs SET status='processing',progress=0,updated_at=?,
+                    dispatch_claimed_generation=dispatch_generation WHERE id=?""",
                     (isoformat(utcnow()), row["id"]))
         attempt = con.execute("SELECT attempt FROM worker_leases WHERE job_id=?", (row["id"],)).fetchone()[0]
-    return {"job_id": row["id"], "format": row["format"], "pipeline": row["pipeline"], "research_only": row["pipeline"] == "sharp-splat-v1", "lease_token": token,
+    result = {"job_id": row["id"], "format": row["format"], "pipeline": row["pipeline"], "research_only": row["pipeline"] == "sharp-splat-v1", "lease_token": token,
             "lease_expires_at": expiry_text(expires), "attempt": attempt,
             "source": {"url": f"/v1/worker/jobs/{row['id']}/source", "sha256": row["sha256"], "size": row["size"]}}
+    # Echo only to the already authenticated worker; old servers omitting the
+    # identity can never be treated as accepting the bound protocol.
+    if bound:
+        result.update(dispatch_generation=body.dispatch_generation,
+                      dispatch_reservation_id=body.dispatch_reservation_id)
+    return result
 
 
 @router.post("/v1/worker/jobs/{job_id}/heartbeat", dependencies=[Depends(authenticate)])

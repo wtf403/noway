@@ -103,6 +103,9 @@ class JobRecord:
     next_attempt_at: Optional[float] = None
     attempts: int = 0
     dispatch_requested: int = 0
+    dispatch_generation: int = 0
+    dispatch_reservation_id: Optional[str] = None
+    dispatch_claimed_generation: Optional[int] = None
 
 
 @dataclass(frozen=True)

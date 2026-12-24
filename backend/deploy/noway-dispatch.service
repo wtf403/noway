@@ -28,7 +28,8 @@ EnvironmentFile=/etc/noway/dispatch.env
 #   NOWAY_DISPATCH_COMMAND=[{"format":"mp4-v1","pipeline":"mp4-passthrough-v1",
 #     "command":["docker","exec","colab-proxy-api","python3","/opt/noway-worker/cli_worker.py",
 #     "--backend","https://noway.video","--token-file","/run/noway-worker-token",
-#     "--expected-job-id","{job_id}","--mock-mp4","--passthrough"]}]
+#     "--expected-job-id","{job_id}","--dispatch-generation","{dispatch_generation}",
+#     "--dispatch-reservation-id","{dispatch_reservation_id}","--mock-mp4","--passthrough"]}]
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
