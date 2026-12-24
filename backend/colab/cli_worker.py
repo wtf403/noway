@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -198,8 +199,15 @@ def dispatch_claim_identity(args):
     return dict(dispatch_generation=generation, dispatch_reservation_id=reservation_id)
 
 
+def maintenance_guard():
+    # Standalone bind-mounted CLI: do not import backend application config.
+    if os.environ.get("NOWAY_MAINTENANCE_HOLD", "0") != "0":
+        raise RuntimeError("Worker disabled during maintenance")
+
+
 def claim_one(args):
     """Claim exactly one job, or none. Returns (client, lease) or (None, None)."""
+    maintenance_guard()
     identity = dispatch_claim_identity(args)
     # Read-only readiness check: if an earlier request for this job was already
     # issued, allocation could only reconcile, so do not claim and burn it.
@@ -486,6 +494,7 @@ def main():
                    help='operator only: forget an issued request after verifying it is terminal')
     p.add_argument('--evidence', type=Path, default=Path(__file__).with_name('evidence') / 'requests')
     a = p.parse_args()
+    maintenance_guard()
     try:
         dispatch_claim_identity(a)
     except ValueError as exc:

@@ -434,6 +434,8 @@ def main() -> None:
     from .config import Settings
 
     settings = Settings.from_env()
+    if settings.maintenance_hold:
+        raise SystemExit("Dispatcher disabled during maintenance")
     # Read dispatch settings from the environment directly: config.py is shared
     # with other owners, so the dispatcher must not require fields it may not have.
     command_value = os.environ.get("NOWAY_DISPATCH_COMMAND", "")

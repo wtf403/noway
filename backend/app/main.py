@@ -26,6 +26,7 @@ from .contract import (
     negotiation_error_payload,
 )
 from .db import Database
+from .maintenance import MaintenanceAdmission
 from .demo_users import seed_demo_users
 from .profiles import ProfileService
 from .samples import SampleCatalog
@@ -40,6 +41,14 @@ _APP_METHODS = ("DELETE", "POST", "OPTIONS")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
+    if settings.maintenance_hold:
+        # Prove additive schema compatibility under a writer transaction;
+        # existing hold metadata probes need neither service nor media roots.
+        database = Database(settings.db_path)
+        database.initialize(maintenance_hold=True)
+        app.state.database = database
+        yield
+        return
     settings.prepare_directories()
     database = Database(settings.db_path)
     database.initialize()
@@ -147,7 +156,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.settings = settings
     app.include_router(worker_router)
     app.include_router(router)
-    if settings.admin_token:
+    if settings.admin_token and not settings.maintenance_hold:
         from .admin import install_admin
 
         app.state.admin = install_admin(app, settings)
@@ -161,6 +170,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             headers=getattr(exc, "headers", None),
         )
 
+    if settings.maintenance_hold:
+        # Last added is outermost user middleware: no CORS/write handler or
+        # mounted admin route can consume a request during the hold.
+        app.add_middleware(MaintenanceAdmission)
     return app
 
 

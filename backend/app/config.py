@@ -84,6 +84,7 @@ class Settings:
     #: actually process that format is deployed, so a phone never uploads a
     #: format nothing will claim.
     capture_pipeline: str = ""
+    maintenance_hold: bool = False
 
     @property
     def enabled_formats(self) -> tuple[str, ...]:
@@ -97,6 +98,8 @@ class Settings:
         return self.state_dir / "results"
 
     def __post_init__(self) -> None:
+        if type(self.maintenance_hold) is not bool:
+            raise ValueError("maintenance_hold must be boolean")
         if self.processing_mode not in ("mock", "external"):
             raise ValueError("NOWAY_PROCESSING_MODE must be mock or external")
         if self.processing_mode == "external" and len(self.worker_token) < 32:
@@ -136,9 +139,13 @@ class Settings:
             except ValueError as exc:
                 raise ValueError(f"Invalid value for {name}: {raw!r}") from exc
 
+        hold = env.get("NOWAY_MAINTENANCE_HOLD", "0")
+        if hold not in ("0", "1"):
+            raise ValueError("NOWAY_MAINTENANCE_HOLD must be 0 or 1")
         state_dir = path("NOWAY_STATE_DIR", defaults.state_dir)
         return cls(
             processing_mode=env.get("NOWAY_PROCESSING_MODE", "mock"),
+            maintenance_hold=hold == "1",
             capture_pipeline=env.get("NOWAY_CAPTURE_PIPELINE", ""),
             worker_token=env.get("NOWAY_WORKER_TOKEN", ""),
             admin_token=env.get("NOWAY_ADMIN_TOKEN", ""),

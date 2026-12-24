@@ -11,6 +11,13 @@
 #  3. NOWAY_DISPATCH_SMOKE_ONLY=0 + rollout cutoff -> new uploads auto-admitted
 set -eu
 
+# Guard before loading worker credentials, touching Docker or launching Python.
+case "${NOWAY_MAINTENANCE_HOLD-0}" in
+    0) ;;
+    1) exit 0 ;;
+    *) echo "Invalid maintenance hold" >&2; exit 78 ;;
+esac
+
 WORKDIR=${NOWAY_DISPATCH_WORKDIR:-/opt/noway/backend}
 VENV=${NOWAY_DISPATCH_VENV:-/opt/noway/venv}
 

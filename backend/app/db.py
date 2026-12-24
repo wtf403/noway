@@ -84,23 +84,32 @@ class Database:
         self.path = path
         self._schema_ready = False
 
-    def connect(self) -> sqlite3.Connection:
+    def connect(self, *, existing_only: bool = False) -> sqlite3.Connection:
+        target = self.path.resolve().as_uri() + "?mode=rw" if existing_only else str(self.path)
         connection = sqlite3.connect(
-            str(self.path), timeout=30, isolation_level=None, check_same_thread=False
+            target, timeout=30, isolation_level=None, check_same_thread=False, uri=existing_only
         )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 30000")
         return connection
 
-    def initialize(self) -> None:
+    def initialize(self, *, maintenance_hold: bool = False) -> None:
         self._schema_ready = False
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = self.connect()
+        if maintenance_hold and not self.path.is_file():
+            raise sqlite3.DatabaseError("Maintenance requires existing database")
+        if not maintenance_hold:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        connection = self.connect(existing_only=True) if maintenance_hold else self.connect()
         try:
             # WAL must be selected outside a write transaction. A concurrent
             # first connection can briefly hold the journal-mode transition.
-            self._ensure_wal(connection)
+            if maintenance_hold:
+                mode = connection.execute("PRAGMA journal_mode").fetchone()
+                if mode is None or mode[0].lower() != "wal":
+                    raise sqlite3.DatabaseError("Maintenance requires existing WAL database")
+            else:
+                self._ensure_wal(connection)
             # Serialize the schema inspection, additive DDL, index creation,
             # and startup cleanup across instances/processes on this file.
             # executescript() can implicitly COMMIT; use individual statements.
@@ -108,11 +117,17 @@ class Database:
             has_jobs = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
             ).fetchone() is not None
-            if has_jobs:
+            if maintenance_hold:
+                self._check_maintenance_preimage(connection)
+                # Only schema/index changes; do not backfill queued data,
+                # remove leases, seed, purge, or advance existing jobs.
+                self._migrate(connection, preserve_rows=True)
+            else:
+                if has_jobs:
+                    self._migrate(connection)
+                self._create_schema(connection)
                 self._migrate(connection)
-            self._create_schema(connection)
-            self._migrate(connection)
-            self._cleanup(connection)
+                self._cleanup(connection)
             connection.execute("COMMIT")
             self._schema_ready = True
         except BaseException:
@@ -154,7 +169,28 @@ class Database:
             raise sqlite3.DatabaseError("incomplete schema statement")
 
     @staticmethod
-    def _migrate(connection: sqlite3.Connection) -> None:
+    def _check_maintenance_preimage(connection: sqlite3.Connection) -> None:
+        tables = {r[0] for r in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"jobs", "uploads", "worker_leases", "worker_results", "shares", "profiles"} <= tables:
+            raise sqlite3.DatabaseError("Maintenance database preimage incomplete")
+        columns = {r["name"] for r in connection.execute("PRAGMA table_info(jobs)")}
+        baseline = {"id", "format", "pipeline", "status", "progress", "city", "owner",
+                    "captured_at", "client_id", "sample_id", "scene_id", "seed_demo",
+                    "error", "created_at", "updated_at", "ready_at", "finished_at",
+                    "deleted_at", "restore_deadline", "dispatched_at", "next_attempt_at",
+                    "attempts", "dispatch_requested"}
+        additive = {"dispatch_generation", "dispatch_reservation_id", "dispatch_claimed_generation"}
+        if not baseline <= columns <= baseline | additive:
+            raise sqlite3.DatabaseError("Maintenance database schema not recognized")
+        if (connection.execute("SELECT 1 FROM worker_leases LIMIT 1").fetchone()
+            or connection.execute("SELECT 1 FROM jobs WHERE status='processing' LIMIT 1").fetchone()):
+            raise sqlite3.DatabaseError("Maintenance requires no processing jobs or leases")
+        if connection.execute("SELECT 1 FROM jobs WHERE status='queued' AND pipeline='' LIMIT 1").fetchone():
+            raise sqlite3.DatabaseError("Maintenance queued row requires reconciliation")
+
+    @staticmethod
+    def _migrate(connection: sqlite3.Connection, *, preserve_rows: bool = False) -> None:
         """Add columns an older database file may predate."""
         columns = {
             row["name"]
@@ -162,7 +198,8 @@ class Database:
         }
         if "pipeline" not in columns:
             connection.execute("ALTER TABLE jobs ADD COLUMN pipeline TEXT NOT NULL DEFAULT ''")
-        connection.execute("UPDATE jobs SET pipeline=CASE WHEN format='depth-video-v1' THEN 'vda-depth-v1' ELSE 'sharp-splat-v1' END WHERE pipeline=''")
+        if not preserve_rows:
+            connection.execute("UPDATE jobs SET pipeline=CASE WHEN format='depth-video-v1' THEN 'vda-depth-v1' ELSE 'sharp-splat-v1' END WHERE pipeline=''")
         if "owner" not in columns:
             connection.execute(
                 "ALTER TABLE jobs ADD COLUMN owner TEXT NOT NULL DEFAULT ''"
