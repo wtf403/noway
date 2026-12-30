@@ -74,26 +74,24 @@ def test_admin_marks_expired_lease(settings, monkeypatch):
         assert snapshot["live"] == 0
 
 
-def test_admin_exposes_every_table(settings, monkeypatch):
+def test_admin_exposes_operations_console(settings, monkeypatch):
     with TestClient(_app(settings, monkeypatch)) as client:
         job_id, _ = _lease(client)
         _login(client)
-        index = client.get("/admin/").text
-        for label in ("Jobs", "Uploads", "Worker leases", "Worker results", "Shares", "Profiles", "Colab runners"):
-            assert label in index
-        jobs = client.get("/admin/jobs/list")
+        console = client.get("/admin/api/console")
+        assert console.status_code == 200
+        for label in ("Jobs", "Uploads", "Worker leases", "Results", "Audit history"):
+            assert label in console.text
+        jobs = client.get("/admin/api/jobs")
         assert jobs.status_code == 200
-        assert job_id in jobs.text
-        # Read-only: the console offers no create/edit/delete for tables.
-        assert client.get("/admin/jobs/create").status_code in (403, 404)
+        assert any(row["id"] == job_id for row in jobs.json()["rows"])
 
 
-def test_admin_tables_are_read_only(settings, monkeypatch):
+def test_admin_has_no_sqladmin_database_browser(settings, monkeypatch):
     with TestClient(_app(settings, monkeypatch)) as client:
         _login(client)
         views = [view for view in client.app.state.admin.views if view.is_model]
-        assert len(views) == 6
-        assert all(not view.can_create and not view.can_edit and not view.can_delete for view in views)
+        assert views == []
 
 
 

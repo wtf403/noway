@@ -1,12 +1,8 @@
-"""SQLAdmin console: a read-only CRM over the backend database.
+"""Authentication shell for the Noway operations console.
 
-Read-only by design. The admin opens the same SQLite file as the service
-through its own SQLAlchemy engine; it never writes, so it cannot interfere
-with the service's lease and idempotency transactions.
-
-Every persisted table gets a ``ModelView`` (jobs, uploads, leases, results,
-shares, profiles) and the Colab runners page is a ``BaseView`` that sits in
-the same sidebar next to them.
+The operations UI reads and mutates state only through ``admin_api``. SQLAdmin
+is retained solely for its hardened session login and logout flow. Database
+table browsers are deliberately not registered.
 """
 
 from __future__ import annotations
@@ -16,12 +12,9 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI
-from sqladmin import Admin, BaseView, ModelView, expose
+from sqladmin import Admin, BaseView, expose
 from sqladmin.authentication import AuthenticationBackend
-from sqladmin.models import ModelViewMeta
-from sqlalchemy import MetaData, Table, create_engine
-from sqlalchemy.exc import NoSuchTableError
-from sqlalchemy.orm import declarative_base
+from sqlalchemy import create_engine
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -79,66 +72,18 @@ class ColabRunnerView(BaseView):
         return page
 
 
-def _table_model(engine, name: str):
-    """Reflect one SQLite table into a clean SQLAlchemy model class.
+class NowayConsoleView(BaseView):
+    """The operations console backed by ``/admin/api`` rather than SQLAdmin writes."""
+    name = "Operations console"
+    identity = "operations-console"
+    icon = "fa-solid fa-gauge-high"
+    category = "Noway"
+    category_icon = "fa-solid fa-film"
 
-    A fresh ``MetaData`` per table keeps the tables independent; the model is
-    only used for listing and details, never for writes.
-    """
-    metadata = MetaData()
-    try:
-        table = Table(name, metadata, autoload_with=engine)
-    except NoSuchTableError:
-        return None
-    base = declarative_base(metadata=metadata)
-    namespace = {"__table__": table, "__module__": __name__}
-    return type(name.replace("_", " ").title().replace(" ", ""), (base,), namespace)
-
-
-def _model_view(model, label: str, icon: str, columns: list[str], searchable: list[str]) -> type[ModelView]:
-    # The ModelView metaclass reads the model from the class keyword
-    # arguments, which plain ``type(...)`` cannot pass.
-    return ModelViewMeta(
-        f"{label.replace(' ', '')}View",
-        (ModelView,),
-        {
-            "name": label,
-            "name_plural": label,
-            "icon": icon,
-            "category": "Database",
-            "category_icon": "fa-solid fa-database",
-            "column_list": columns,
-            "column_searchable_list": searchable,
-            "can_create": False,
-            "can_edit": False,
-            "can_delete": False,
-            "can_export": True,
-            "page_size": 50,
-        },
-        model=model,
-    )
-
-
-TABLE_VIEWS = (
-    ("jobs", "Jobs", "fa-solid fa-film",
-     ["id", "status", "format", "pipeline", "progress", "city", "owner", "created_at", "updated_at"],
-     ["id", "status", "format", "pipeline", "city", "owner"]),
-    ("uploads", "Uploads", "fa-solid fa-upload",
-     ["job_id", "filename", "content_type", "size", "sha256", "created_at"],
-     ["job_id", "filename"]),
-    ("worker_leases", "Worker leases", "fa-solid fa-server",
-     ["job_id", "worker_id", "expires_at", "attempt"],
-     ["job_id", "worker_id"]),
-    ("worker_results", "Worker results", "fa-solid fa-box-archive",
-     ["job_id", "manifest_file", "source_file"],
-     ["job_id", "manifest_file"]),
-    ("shares", "Shares", "fa-solid fa-share-nodes",
-     ["code", "job_id", "city", "caption", "created_at", "revoked_at"],
-     ["code", "job_id", "city"]),
-    ("profiles", "Profiles", "fa-solid fa-user",
-     ["tag", "name", "created_at", "updated_at"],
-     ["tag", "name"]),
-)
+    @expose("/console", methods=["GET"])
+    async def console(self, request: Request) -> Response:
+        # The API endpoint shares the authenticated SessionMiddleware cookie.
+        return RedirectResponse("/admin/api/console", status_code=307)
 
 
 def install_admin(app: FastAPI, settings: Settings) -> Admin:
@@ -157,18 +102,5 @@ def install_admin(app: FastAPI, settings: Settings) -> Admin:
     )
     admin.app.state.settings = settings
     admin.add_base_view(ColabRunnerView)
+    admin.add_base_view(NowayConsoleView)
     return admin
-
-
-def register_table_views(admin: Admin) -> None:
-    """Add one read-only ModelView per table once the schema exists.
-
-    Called from application startup after ``Database.initialize()``: the
-    tables may not exist yet when the admin is mounted.
-    """
-    engine = admin.engine
-    for table, label, icon, columns, searchable in TABLE_VIEWS:
-        model = _table_model(engine, table)
-        if model is None:
-            continue
-        admin.add_view(_model_view(model, label, icon, columns, searchable))

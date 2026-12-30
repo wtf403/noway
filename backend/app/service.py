@@ -106,6 +106,7 @@ class JobRecord:
     dispatch_generation: int = 0
     dispatch_reservation_id: Optional[str] = None
     dispatch_claimed_generation: Optional[int] = None
+    account_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +251,7 @@ class JobService:
         owner: Optional[str] = None,
         pipeline: Optional[str] = None,
         access_principal: Optional[str] = None,
+        account_id: Optional[str] = None,
     ) -> Tuple[Job, bool]:
         """Create a job. Returns (job, created); an idempotent replay returns created=False."""
         # Settings decide which formats this deployment accepts; the module
@@ -272,7 +274,9 @@ class JobService:
                 raise UploadError("client_id must be a UUID") from exc
         # The upload's owner defaults to its client id, so every device that
         # uploads is identified without an extra field.
-        owner_name = normalize_owner(owner) or (client or "")
+        # Authenticated ownership is server-derived. A form/query owner is a
+        # legacy guest compatibility field and is never an identity claim.
+        owner_name = (account_id or normalize_owner(owner) or (client or ""))
         selected_pipeline = pipeline or DEFAULT_PIPELINE[format]
         if selected_pipeline not in PIPELINES[format]:
             raise UploadError("pipeline is not allowed for this format", status=422)
@@ -318,9 +322,9 @@ class JobService:
                 with self.db.transaction() as connection:
                     connection.execute(
                         """
-                        INSERT INTO jobs (id, format, pipeline, status, progress, city, owner, captured_at,
+                        INSERT INTO jobs (id, format, pipeline, status, progress, city, owner, account_id, captured_at,
                                           client_id, sample_id, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             job_id,
@@ -329,6 +333,7 @@ class JobService:
                             STATUS_QUEUED,
                             clean_city,
                             owner_name,
+                            account_id,
                             captured,
                             client,
                             sample.sample_id if sample else None,
@@ -362,6 +367,56 @@ class JobService:
         if record is None or record.deleted_at:
             return None
         return self.to_job(record)
+
+    def get_for_account(self, job_id: str, account_id: str) -> Optional[Job]:
+        record = self._find(job_id)
+        if record is None or record.deleted_at or record.account_id != account_id:
+            return None
+        return self.to_job(record)
+
+    def account_jobs(self, account_id: str, statuses: Iterable[str] = ()) -> list[Job]:
+        statuses = [status for status in statuses if status]
+        sql = "SELECT * FROM jobs WHERE account_id=? AND seed_demo=0 AND deleted_at IS NULL"
+        params: list = [account_id]
+        if statuses:
+            sql += f" AND status IN ({', '.join('?' for _ in statuses)})"
+            params.extend(statuses)
+        rows = self._rows(sql + " ORDER BY created_at DESC", params)
+        return [self.to_job(JobRecord(**dict(row))) for row in rows]
+
+    def account_scenes(self, account_id: str) -> list[Scene]:
+        rows = self._rows(
+            "SELECT * FROM jobs WHERE account_id=? AND status=? AND seed_demo=0 AND deleted_at IS NULL ORDER BY ready_at DESC, created_at DESC",
+            (account_id, STATUS_READY),
+        )
+        return [scene for scene in (self.job_scene(JobRecord(**dict(row))) for row in rows) if scene is not None]
+
+    def remove_for_account(self, job_id: str, account_id: str) -> None:
+        record = self._find(job_id)
+        if record is None or record.account_id != account_id or record.seed_demo:
+            raise KeyError(job_id)
+        self.remove(job_id, record.owner)
+
+    def restore_for_account(self, job_id: str, account_id: str) -> Job:
+        record = self._find(job_id)
+        if record is None or record.account_id != account_id or record.seed_demo:
+            raise KeyError(job_id)
+        return self.restore(job_id, record.owner)
+
+    def trash_for_account(self, account_id: str) -> list[tuple[Job, str, str, int]]:
+        rows = self._rows("SELECT * FROM jobs WHERE account_id=? AND seed_demo=0 AND deleted_at IS NOT NULL ORDER BY deleted_at DESC", (account_id,))
+        entries = []
+        now = utcnow()
+        for row in rows:
+            record = JobRecord(**dict(row))
+            deadline = record.restore_deadline or self.ARCHIVE_DEADLINE
+            days_left = max(0, math.ceil((parse_moment(deadline) - now).total_seconds() / 86400))
+            entries.append((self.to_job(replace(record, deleted_at=None)), record.deleted_at, deadline, days_left))
+        return entries
+
+    def scene_for_account(self, scene_id: str, account_id: str) -> Optional[Scene]:
+        rows = self._rows("SELECT * FROM jobs WHERE scene_id=? AND account_id=? AND deleted_at IS NULL", (scene_id, account_id))
+        return self.job_scene(JobRecord(**dict(rows[0]))) if rows else None
 
     def owner_jobs(
         self, owner: str, statuses: Iterable[str]
@@ -545,7 +600,7 @@ class JobService:
         """Demo catalog plus one scene per ready job (newest job first)."""
         scenes = self.catalog_scenes()
         rows = self._rows(
-            "SELECT * FROM jobs WHERE status = ? AND deleted_at IS NULL "
+            "SELECT * FROM jobs WHERE status = ? AND deleted_at IS NULL AND account_id IS NULL "
             "ORDER BY ready_at DESC, created_at DESC",
             (STATUS_READY,),
         )
@@ -609,7 +664,7 @@ class JobService:
 
         uploaded = []
         rows = self._rows(
-            "SELECT * FROM jobs WHERE status = ? AND seed_demo = 0 AND deleted_at IS NULL "
+            "SELECT * FROM jobs WHERE status = ? AND seed_demo = 0 AND account_id IS NULL AND deleted_at IS NULL "
             "ORDER BY ready_at DESC, created_at DESC",
             (STATUS_READY,),
         )

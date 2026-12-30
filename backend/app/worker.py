@@ -602,7 +602,11 @@ def result_media(request: Request, job_id: str, filename: str):
     if not NAME.fullmatch(filename) or ".." in filename or not re.fullmatch(r"[0-9a-f-]{36}", job_id):
         reject("Not found", 404)
     with request.app.state.database.read() as con:
-        row = con.execute("SELECT r.receipt FROM worker_results r JOIN jobs j ON j.id=r.job_id WHERE r.job_id=? AND j.status='ready'", (job_id,)).fetchone()
+        row = con.execute("SELECT r.receipt,j.account_id FROM worker_results r JOIN jobs j ON j.id=r.job_id WHERE r.job_id=? AND j.status='ready'", (job_id,)).fetchone()
+    if row is not None and row["account_id"]:
+        from .auth import session_principal
+        if session_principal(request) != row["account_id"]:
+            reject("Authentication required", 401)
     if row is None:
         reject("Not found", 404)
     artifacts = json.loads(row["receipt"])["artifacts"]

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import uuid
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -77,6 +79,58 @@ CREATE TABLE IF NOT EXISTS profiles (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS accounts (
+    id TEXT PRIMARY KEY,
+    apple_subject TEXT NOT NULL UNIQUE,
+    account_scope TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
+CREATE TABLE IF NOT EXISTS apple_challenges (
+    nonce_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS apple_grants (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    encrypted_refresh_token BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(account_id, encrypted_refresh_token)
+);
+CREATE TABLE IF NOT EXISTS push_installations (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    installation_id TEXT NOT NULL,
+    token_hash TEXT,
+    revision INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, installation_id)
+);
+CREATE TABLE IF NOT EXISTS audit_events (
+    id TEXT PRIMARY KEY,
+    actor_account_id TEXT,
+    actor_admin TEXT,
+    action TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT,
+    metadata TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(actor_account_id) REFERENCES accounts(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS audit_events_created ON audit_events(created_at);
 """
 
 class Database:
@@ -127,6 +181,7 @@ class Database:
                     self._migrate(connection)
                 self._create_schema(connection)
                 self._migrate(connection)
+                self._migrate_legacy_apple(connection)
                 self._cleanup(connection)
             connection.execute("COMMIT")
             self._schema_ready = True
@@ -180,7 +235,7 @@ class Database:
                     "error", "created_at", "updated_at", "ready_at", "finished_at",
                     "deleted_at", "restore_deadline", "dispatched_at", "next_attempt_at",
                     "attempts", "dispatch_requested"}
-        additive = {"dispatch_generation", "dispatch_reservation_id", "dispatch_claimed_generation"}
+        additive = {"dispatch_generation", "dispatch_reservation_id", "dispatch_claimed_generation", "account_id"}
         if not baseline <= columns <= baseline | additive:
             raise sqlite3.DatabaseError("Maintenance database schema not recognized")
         if (connection.execute("SELECT 1 FROM worker_leases LIMIT 1").fetchone()
@@ -204,6 +259,8 @@ class Database:
             connection.execute(
                 "ALTER TABLE jobs ADD COLUMN owner TEXT NOT NULL DEFAULT ''"
             )
+        if "account_id" not in columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL")
         if "seed_demo" not in columns:
             connection.execute(
                 "ALTER TABLE jobs ADD COLUMN seed_demo INTEGER NOT NULL DEFAULT 0"
@@ -263,6 +320,65 @@ class Database:
         connection.execute(
             "CREATE INDEX IF NOT EXISTS jobs_trash ON jobs(deleted_at)"
         )
+        connection.execute("CREATE INDEX IF NOT EXISTS jobs_account ON jobs(account_id)")
+
+    def _migrate_legacy_apple(self, connection: sqlite3.Connection) -> None:
+        """Import the separately deployed Apple service database once.
+
+        The legacy service stored Apple subjects, opaque sessions and private
+        job principals in ``apple-accounts-noway.sqlite3``.  Import is
+        additive and idempotent.  Existing rows are never replaced, and the
+        source remains untouched so rollback to the previous service is safe.
+        """
+        legacy_path = self.path.parent / "apple-accounts-noway.sqlite3"
+        if not legacy_path.is_file() or legacy_path.resolve() == self.path.resolve():
+            return
+        try:
+            legacy = sqlite3.connect(legacy_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+            legacy.row_factory = sqlite3.Row
+            tables = {r[0] for r in legacy.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            required = {"accounts", "sessions", "private_principals", "account_cache_scopes"}
+            if not required <= tables:
+                legacy.close()
+                return
+            rows = legacy.execute(
+                "SELECT a.subject, s.scope, p.principal FROM accounts a "
+                "LEFT JOIN account_cache_scopes s ON s.subject=a.subject "
+                "LEFT JOIN private_principals p ON p.subject=a.subject"
+            ).fetchall()
+            for row in rows:
+                subject = str(row["subject"])
+                account_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "noway.apple:" + subject))
+                scope = str(row["scope"] or uuid.uuid4().hex)
+                now = datetime.now(timezone.utc).isoformat()
+                connection.execute(
+                    "INSERT OR IGNORE INTO accounts(id,apple_subject,account_scope,created_at,updated_at) VALUES(?,?,?,?,?)",
+                    (account_id, subject, scope, now, now),
+                )
+                principal = row["principal"]
+                if principal:
+                    connection.execute(
+                        "UPDATE jobs SET account_id=? WHERE account_id IS NULL AND (owner=? OR access_principal=?)",
+                        (account_id, principal, principal),
+                    )
+                for session in legacy.execute("SELECT digest,expires FROM sessions WHERE subject=?", (subject,)).fetchall():
+                    expires = datetime.fromtimestamp(float(session["expires"]), timezone.utc).isoformat()
+                    connection.execute(
+                        "INSERT OR IGNORE INTO sessions(token_hash,account_id,created_at,expires_at,last_seen_at) VALUES(?,?,?,?,?)",
+                        (session["digest"], account_id, now, expires, now),
+                    )
+                if "grants" in tables:
+                    for grant in legacy.execute("SELECT encrypted FROM grants WHERE subject=?", (subject,)).fetchall():
+                        connection.execute(
+                            "INSERT OR IGNORE INTO apple_grants(id,account_id,encrypted_refresh_token,created_at) VALUES(?,?,?,?)",
+                            (str(uuid.uuid4()), account_id, grant["encrypted"], now),
+                        )
+            legacy.close()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            # Never start with a partially imported identity boundary. The
+            # operator can repair the source and restart, while the original
+            # database remains untouched for rollback.
+            raise sqlite3.DatabaseError("legacy Apple account import failed") from exc
 
     @staticmethod
     def _cleanup(connection: sqlite3.Connection) -> None:

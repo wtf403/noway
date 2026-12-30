@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Optional
 
 import anyio
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__
 from .api import router
+from .admin_api import router as admin_api_router
+from .auth import router as auth_router, install_auth_middleware
 from .worker import router as worker_router
 from .config import Settings
 from .contract import (
@@ -52,12 +57,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings.prepare_directories()
     database = Database(settings.db_path)
     database.initialize()
-    admin = getattr(app.state, "admin", None)
-    if admin is not None:
-        # Tables exist now, so the console can register one view per table.
-        from .admin import register_table_views
-
-        register_table_views(admin)
     service = JobService(settings, database, SampleCatalog(settings.media_root))
     app.state.database = database
     app.state.service = service
@@ -126,6 +125,18 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return response
 
     @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        request.state.request_id = request_id
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception("request failed", extra={"request_id": request_id, "path": request.url.path})
+            raise
+        response.headers["X-Request-ID"] = request_id
+        return response
+
+    @app.middleware("http")
     async def allow_app_methods(request: Request, call_next):
         """The app removes and restores clips, but the default CORS policy is
         read-only. Only a request from an allowed origin is answered for
@@ -154,6 +165,12 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         return await call_next(request)
 
     app.state.settings = settings
+    if settings.admin_token:
+        app.add_middleware(SessionMiddleware, secret_key=settings.admin_token,
+                           https_only=settings.admin_cookie_secure, same_site="lax")
+    install_auth_middleware(app)
+    app.include_router(auth_router)
+    app.include_router(admin_api_router)
     app.include_router(worker_router)
     app.include_router(router)
     if settings.admin_token and not settings.maintenance_hold:
@@ -164,11 +181,32 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         contract = contract_of(request)
+        payload = error_payload(str(exc.detail), exc.status_code, contract)
+        if contract.served >= 2:
+            payload.update(code=f"http_{exc.status_code}", request_id=getattr(request.state, "request_id", None))
         return JSONResponse(
-            error_payload(str(exc.detail), exc.status_code, contract),
+            payload,
             status_code=exc.status_code,
             headers=getattr(exc, "headers", None),
         )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        contract = contract_of(request)
+        payload = error_payload("Request validation failed", 422, contract)
+        if contract.served >= 2:
+            payload.update(code="validation_error", request_id=getattr(request.state, "request_id", None))
+        return JSONResponse(payload, status_code=422)
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        logger.exception("unhandled request error", extra={"request_id": request_id})
+        contract = contract_of(request)
+        payload = error_payload("Internal server error", 500, contract)
+        if contract.served >= 2:
+            payload.update(code="internal_error", request_id=request_id)
+        return JSONResponse(payload, status_code=500)
 
     if settings.maintenance_hold:
         # Last added is outermost user middleware: no CORS/write handler or

@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+import asyncio
+import json
 
 from .config import MP4_FORMAT, MP4_PASSTHROUGH
 from .contract import (
@@ -29,16 +32,98 @@ from .models import (
     ProfileCreate,
 )
 from .profiles import ProfileError
-from .service import PIPELINES, DEFAULT_PIPELINE, SHARE_CODE_PATTERN, JobCapacityError, ShareError, UploadError
+from .service import PIPELINES, DEFAULT_PIPELINE, SHARE_CODE_PATTERN, JobCapacityError, ShareError, UploadError, isoformat, utcnow
+from .auth import require_account
 from .share_page import render_landing, render_share_page
 
 router = APIRouter()
+
+
+class PushMutation(BaseModel):
+    revision: int = Field(ge=0, le=2**63 - 1)
+    token: Optional[str] = Field(default=None, min_length=1, max_length=512)
 
 
 @router.get("/health", response_model=Health)
 def health(request: Request) -> Health:
     """Liveness probe: {"status": "ok", "mode": "mock"}."""
     return Health(mode=request.app.state.settings.processing_mode)
+
+
+@router.get("/ready")
+def readiness(request: Request):
+    """Readiness checks the authoritative database and required storage roots."""
+    database = getattr(request.app.state, "database", None)
+    checks = {"database": False, "upload_dir": False, "result_dir": False}
+    try:
+        with database.read() as connection:
+            connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone()
+        checks["database"] = True
+    except Exception:
+        pass
+    settings = request.app.state.settings
+    checks["upload_dir"] = settings.upload_dir.is_dir()
+    checks["result_dir"] = settings.result_dir.is_dir()
+    ready = all(checks.values())
+    return JSONResponse({"status": "ready" if ready else "not_ready", "checks": checks}, status_code=200 if ready else 503)
+
+
+def _installation_id(value: str) -> str:
+    import uuid
+    try:
+        return str(uuid.UUID(value))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="installation id must be a UUID") from exc
+
+
+@router.get("/v1/me/push-installations/{installation_id}", status_code=204)
+def push_status(request: Request, installation_id: str):
+    from .auth import require_account
+    account_id = require_account(request)
+    installation_id = _installation_id(installation_id)
+    with request.app.state.database.read() as con:
+        row = con.execute("SELECT enabled FROM push_installations WHERE account_id=? AND installation_id=?", (account_id, installation_id)).fetchone()
+    response = Response(status_code=204)
+    response.headers["X-Noway-Push-Enabled"] = "1" if row and row["enabled"] else "0"
+    return response
+
+
+@router.put("/v1/me/push-installations/{installation_id}", status_code=204)
+def register_push(request: Request, installation_id: str, body: PushMutation):
+    from .auth import require_account, sha256
+    account_id = require_account(request)
+    installation_id = _installation_id(installation_id)
+    if body.token is None:
+        raise HTTPException(status_code=422, detail="token is required when registering a push installation")
+    now = isoformat(utcnow())
+    with request.app.state.database.transaction() as con:
+        current = con.execute("SELECT revision FROM push_installations WHERE account_id=? AND installation_id=?", (account_id, installation_id)).fetchone()
+        if current and body.revision < current["revision"]:
+            raise HTTPException(status_code=409, detail="push registration revision is stale")
+        con.execute("""INSERT INTO push_installations(account_id,installation_id,token_hash,revision,created_at,updated_at,enabled)
+                      VALUES(?,?,?,?,?,?,1) ON CONFLICT(account_id,installation_id) DO UPDATE SET token_hash=excluded.token_hash,revision=excluded.revision,updated_at=excluded.updated_at,enabled=1""",
+                    (account_id, installation_id, sha256(body.token), body.revision, now, now))
+        con.execute("INSERT INTO audit_events(id,actor_account_id,action,entity_type,entity_id,metadata,created_at) VALUES(?,?,?,?,?,?,?)", (str(__import__('uuid').uuid4()), account_id, "push.registered", "push_installation", installation_id, "{}", now))
+    response = Response(status_code=204)
+    response.headers["X-Noway-Push-Enabled"] = "1"
+    return response
+
+
+@router.delete("/v1/me/push-installations/{installation_id}", status_code=204)
+def unregister_push(request: Request, installation_id: str, body: PushMutation):
+    from .auth import require_account
+    account_id = require_account(request)
+    installation_id = _installation_id(installation_id)
+    now = isoformat(utcnow())
+    with request.app.state.database.transaction() as con:
+        current = con.execute("SELECT revision FROM push_installations WHERE account_id=? AND installation_id=?", (account_id, installation_id)).fetchone()
+        if current and body.revision < current["revision"]:
+            raise HTTPException(status_code=409, detail="push registration revision is stale")
+        con.execute("UPDATE push_installations SET token_hash=NULL,revision=?,updated_at=?,enabled=0 WHERE account_id=? AND installation_id=?", (body.revision, now, account_id, installation_id))
+        con.execute("INSERT INTO audit_events(id,actor_account_id,action,entity_type,entity_id,metadata,created_at) VALUES(?,?,?,?,?,?,?)", (str(__import__('uuid').uuid4()), account_id, "push.unregistered", "push_installation", installation_id, "{}", now))
+    response = Response(status_code=204)
+    response.headers["X-Noway-Push-Enabled"] = "0"
+    return response
 
 
 @router.get("/v1/meta")
@@ -86,10 +171,12 @@ def feed(request: Request, cursor: Optional[str] = None, limit: int = 20) -> Res
 
 
 @router.get("/v1/me/scenes")
-def my_scenes(request: Request, owner: str) -> Response:
+def my_scenes(request: Request, owner: Optional[str] = None) -> Response:
     """Scenes uploaded by one owner (the client id the app stores)."""
     try:
-        scenes = request.app.state.service.owner_scenes(owner)
+        account_id = getattr(request.state, "principal", None)
+        scenes = (request.app.state.service.account_scenes(account_id)
+                  if account_id else request.app.state.service.owner_scenes(owner or ""))
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return JSONResponse(scenes_payload(scenes, contract_of(request)))
@@ -97,7 +184,22 @@ def my_scenes(request: Request, owner: str) -> Response:
 
 @router.get("/v1/scenes/{scene_id}")
 def scene(request: Request, scene_id: str) -> Response:
-    scene = request.app.state.service.scene_by_id(scene_id)
+    account_id = getattr(request.state, "principal", None)
+    if account_id:
+        scene = request.app.state.service.scene_for_account(scene_id, account_id)
+        if scene is None:
+            scene = request.app.state.service.scene_by_id(scene_id)
+            if scene is not None:
+                with request.app.state.database.read() as con:
+                    row = con.execute("SELECT account_id FROM jobs WHERE scene_id=?", (scene_id,)).fetchone()
+                if row is not None and row["account_id"]:
+                    scene = None
+    else:
+        with request.app.state.database.read() as con:
+            row = con.execute("SELECT account_id FROM jobs WHERE scene_id=?", (scene_id,)).fetchone()
+        if row is not None and row["account_id"]:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        scene = request.app.state.service.scene_by_id(scene_id)
     if scene is None:
         raise HTTPException(status_code=404, detail="Scene not found")
     return JSONResponse(scene_payload(scene, contract_of(request)))
@@ -144,6 +246,16 @@ def create_share(
 ) -> Response:
     """Publish a ready clip at a short link (https://noway.video/<code>)."""
     try:
+        account_id = getattr(request.state, "principal", None)
+        if account_id:
+            job = request.app.state.service.get_for_account(job_id, account_id)
+            if job is None:
+                raise ShareError("Job not found", status=404)
+        else:
+            with request.app.state.database.read() as con:
+                row = con.execute("SELECT account_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+                if row is not None and row["account_id"]:
+                    raise ShareError("Authentication required", status=401)
         share = request.app.state.service.create_share(job_id, city=city, caption=caption)
     except ShareError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
@@ -193,6 +305,7 @@ def submit_job(
             owner=owner,
             pipeline=pipeline,
             access_principal=principal,
+            account_id=principal,
         )
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
@@ -221,7 +334,15 @@ def access_principal(request: Request) -> Optional[str]:
 
 @router.get("/v1/jobs/{job_id}")
 def get_job(request: Request, job_id: str) -> Response:
-    job = request.app.state.service.get(job_id)
+    account_id = getattr(request.state, "principal", None)
+    if account_id:
+        job = request.app.state.service.get_for_account(job_id, account_id)
+    else:
+        with request.app.state.database.read() as con:
+            private = con.execute("SELECT account_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if private is not None and private["account_id"]:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        job = request.app.state.service.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return JSONResponse(job_payload(job, contract_of(request)))
@@ -231,6 +352,15 @@ def get_job(request: Request, job_id: str) -> Response:
 def cancel_job(request: Request, job_id: str) -> Response:
     """Stop a queued or processing job; idempotent for an already cancelled one."""
     try:
+        account_id = getattr(request.state, "principal", None)
+        if account_id:
+            if request.app.state.service.get_for_account(job_id, account_id) is None:
+                raise KeyError(job_id)
+        else:
+            with request.app.state.database.read() as con:
+                row = con.execute("SELECT account_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+                if row is not None and row["account_id"]:
+                    raise HTTPException(status_code=401, detail="Authentication required")
         job = request.app.state.service.cancel(job_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="Job not found") from None
@@ -247,6 +377,15 @@ def retry_job(request: Request, job_id: str) -> Response:
     job. Idempotent for a job that is already queued again.
     """
     try:
+        account_id = getattr(request.state, "principal", None)
+        if account_id:
+            if request.app.state.service.get_for_account(job_id, account_id) is None:
+                raise KeyError(job_id)
+        else:
+            with request.app.state.database.read() as con:
+                row = con.execute("SELECT account_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+                if row is not None and row["account_id"]:
+                    raise HTTPException(status_code=401, detail="Authentication required")
         job = request.app.state.service.retry(job_id)
     except KeyError:
         raise HTTPException(status_code=404, detail="Job not found") from None
@@ -258,7 +397,7 @@ def retry_job(request: Request, job_id: str) -> Response:
 @router.get("/v1/jobs")
 def list_jobs(
     request: Request,
-    owner: str,
+    owner: Optional[str] = None,
     status: Optional[str] = None,
 ) -> Response:
     """Jobs uploaded by one owner, so the app can show what is really
@@ -267,7 +406,9 @@ def list_jobs(
     statuses = [value.strip() for value in (status or "").split(",")]
     statuses = [value for value in statuses if value]
     try:
-        jobs = request.app.state.service.owner_jobs(owner, statuses)
+        account_id = getattr(request.state, "principal", None)
+        jobs = (request.app.state.service.account_jobs(account_id, statuses)
+                if account_id else request.app.state.service.owner_jobs(owner or "", statuses))
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return JSONResponse(jobs_payload(jobs, contract_of(request)))
@@ -280,10 +421,16 @@ def list_jobs(
 
 
 @router.delete("/v1/jobs/{job_id}", status_code=204)
-def remove_job(request: Request, job_id: str, owner: str) -> Response:
+def remove_job(request: Request, job_id: str, owner: Optional[str] = None) -> Response:
     """Archive one of this owner's clips (idempotent)."""
     try:
-        request.app.state.service.remove(job_id, owner)
+        account_id = getattr(request.state, "principal", None)
+        if account_id:
+            request.app.state.service.remove_for_account(job_id, account_id)
+        else:
+            if owner is None:
+                raise HTTPException(status_code=422, detail="owner is required")
+            request.app.state.service.remove(job_id, owner or "")
     except KeyError:
         raise HTTPException(status_code=404, detail="Job not found") from None
     except UploadError as exc:
@@ -292,25 +439,62 @@ def remove_job(request: Request, job_id: str, owner: str) -> Response:
 
 
 @router.get("/v1/me/trash")
-def my_trash(request: Request, owner: str) -> Response:
+def my_trash(request: Request, owner: Optional[str] = None) -> Response:
     """This owner's archived clips with their archive metadata."""
     try:
-        entries = request.app.state.service.trash(owner)
+        account_id = getattr(request.state, "principal", None)
+        entries = (request.app.state.service.trash_for_account(account_id)
+                   if account_id else request.app.state.service.trash(owner or ""))
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return JSONResponse(trash_payload(entries, contract_of(request)))
 
 
 @router.post("/v1/jobs/{job_id}/restore")
-def restore_job(request: Request, job_id: str, owner: str) -> Response:
+def restore_job(request: Request, job_id: str, owner: Optional[str] = None) -> Response:
     """Bring an archived clip back (idempotent)."""
     try:
-        job = request.app.state.service.restore(job_id, owner)
+        account_id = getattr(request.state, "principal", None)
+        job = (request.app.state.service.restore_for_account(job_id, account_id)
+               if account_id else request.app.state.service.restore(job_id, owner if owner is not None else ""))
     except KeyError:
         raise HTTPException(status_code=404, detail="Job not found") from None
     except UploadError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return JSONResponse(job_payload(job, contract_of(request)))
+
+
+@router.get("/v1/jobs/{job_id}/events")
+async def job_events(request: Request, job_id: str) -> StreamingResponse:
+    """Replay complete job snapshots until a terminal state or a short timeout."""
+    account_id = getattr(request.state, "principal", None)
+    if account_id:
+        initial = request.app.state.service.get_for_account(job_id, account_id)
+    else:
+        with request.app.state.database.read() as con:
+            row = con.execute("SELECT account_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if row is not None and row["account_id"]:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        initial = request.app.state.service.get(job_id)
+    if initial is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    async def stream():
+        last = None
+        deadline = asyncio.get_running_loop().time() + 300
+        while asyncio.get_running_loop().time() < deadline:
+            job = (request.app.state.service.get_for_account(job_id, account_id)
+                   if account_id else request.app.state.service.get(job_id))
+            if job is None:
+                return
+            payload = json.dumps(job_payload(job, contract_of(request)), separators=(",", ":"))
+            if payload != last:
+                yield f"event: job\ndata: {payload}\n\n"
+                last = payload
+            if job.status in {"ready", "failed", "cancelled"}:
+                return
+            await asyncio.sleep(0.25)
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.api_route("/media/{format}/{sample_id}/{filename}", methods=["GET", "HEAD"])

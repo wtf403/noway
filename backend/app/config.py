@@ -69,6 +69,18 @@ class Settings:
     processing_mode: str = "mock"
     worker_token: str = field(default="", repr=False)
     admin_token: str = field(default="", repr=False)
+    admin_cookie_secure: bool = False
+    apple_audience: str = "com.wtf403.noway"
+    apple_issuer: str = "https://appleid.apple.com"
+    apple_jwks_url: str = "https://appleid.apple.com/auth/keys"
+    apple_client_id: str = "com.wtf403.noway"
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key_file: Optional[Path] = None
+    apple_client_secret: str = field(default="", repr=False)
+    apple_vault_key_file: Optional[Path] = None
+    apple_vault_key: str = field(default="", repr=False)
+    session_seconds: int = 60 * 60 * 24 * 30
     #: Dispatcher is a separate controller process and never launches by default.
     dispatch_command: str = ""
     dispatch_max_concurrent: int = 1
@@ -149,6 +161,18 @@ class Settings:
             capture_pipeline=env.get("NOWAY_CAPTURE_PIPELINE", ""),
             worker_token=env.get("NOWAY_WORKER_TOKEN", ""),
             admin_token=env.get("NOWAY_ADMIN_TOKEN", ""),
+            admin_cookie_secure=env.get("NOWAY_ADMIN_COOKIE_SECURE", "0") == "1",
+            apple_audience=env.get("NOWAY_APPLE_AUDIENCE", defaults.apple_audience),
+            apple_issuer=env.get("NOWAY_APPLE_ISSUER", defaults.apple_issuer),
+            apple_jwks_url=env.get("NOWAY_APPLE_JWKS_URL", defaults.apple_jwks_url),
+            apple_client_id=env.get("NOWAY_APPLE_CLIENT_ID", env.get("NOWAY_APPLE_AUDIENCE", defaults.apple_client_id)),
+            apple_team_id=env.get("NOWAY_APPLE_TEAM_ID", ""),
+            apple_key_id=env.get("NOWAY_APPLE_KEY_ID", ""),
+            apple_private_key_file=path("NOWAY_APPLE_PRIVATE_KEY_FILE", Path("")) if env.get("NOWAY_APPLE_PRIVATE_KEY_FILE") else None,
+            apple_client_secret=env.get("NOWAY_APPLE_CLIENT_SECRET", ""),
+            apple_vault_key_file=path("NOWAY_APPLE_VAULT_KEY_FILE", Path("")) if env.get("NOWAY_APPLE_VAULT_KEY_FILE") else None,
+            apple_vault_key=env.get("NOWAY_APPLE_VAULT_KEY", ""),
+            session_seconds=number("NOWAY_SESSION_SECONDS", defaults.session_seconds, int),
             dispatch_command=env.get("NOWAY_DISPATCH_COMMAND", ""),
             dispatch_max_concurrent=number("NOWAY_DISPATCH_MAX_CONCURRENT", 1, int),
             dispatch_max_attempts=number("NOWAY_DISPATCH_MAX_ATTEMPTS", 2, int),
