@@ -33,7 +33,7 @@ jobs:
       github.triggering_actor == 'wtf403' &&
       github.ref == 'refs/heads/main' &&
       inputs.reviewed_sha == github.sha
-    runs-on: [self-hosted, Linux, X64, fr2-x86sim]
+    runs-on: fr2-x86sim
     timeout-minutes: 90
     steps:
       - name: Confirm the runner and selected revision
