@@ -1,0 +1,66 @@
+name: Noway iOS on FR2 (manual)
+run-name: FR2 iOS ${{ inputs.mode }} at ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preflight checks inputs; icons compiles Assets.car; simulator builds and verifies the app and widget.
+        required: true
+        type: choice
+        default: preflight
+        options:
+          - preflight
+          - icons
+          - simulator
+      reviewed_sha:
+        description: Full reviewed commit SHA of main; the run must match exactly.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noway-fr2-ios
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: >-
+      github.repository == 'wtf403/noway' &&
+      github.actor == 'wtf403' &&
+      github.triggering_actor == 'wtf403' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.reviewed_sha == github.sha
+    runs-on: [self-hosted, Linux, X64, fr2-x86sim]
+    timeout-minutes: 90
+    steps:
+      - name: Confirm the runner and selected revision
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && "$(uname -m)" == x86_64 ]]
+          [[ "$(id -u)" != 0 ]] || { echo "Refusing to build on a privileged runner"; exit 1; }
+      - name: Check out only the reviewed source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            swift
+      - name: Run selected qualification
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          NOWAY_FR2_IOS_SDK_ALLOWED: ${{ vars.NOWAY_FR2_IOS_SDK_ALLOWED }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 .github/scripts/fr2-ios.py "$MODE"
+          printf 'Passed **%s** on **%s/%s**, commit %s. See step log for measured checks.\n' \
+            "$MODE" "$RUNNER_OS" "$RUNNER_ARCH" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
