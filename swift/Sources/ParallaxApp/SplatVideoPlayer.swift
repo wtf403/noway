@@ -480,7 +480,7 @@ extension SplatVideoPlayer: MTKViewDelegate {
         if buffer != nil, !hasPresentedFrame, !awaitingPresentation {
             awaitingPresentation = true
             let token = generation
-            drawable.addPresentedHandler { [weak self] _ in
+            FramePresentation.observe(drawable, on: command) { [weak self] in
                 Task { @MainActor in
                     guard let self, self.generation == token else { return }
                     self.hasPresentedFrame = true

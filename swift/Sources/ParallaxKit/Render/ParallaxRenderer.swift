@@ -4,6 +4,23 @@ import MetalKit
 import CoreVideo
 import simd
 
+/// Reports first-frame readiness: actual presentation on device, successful GPU work on Simulator.
+public enum FramePresentation {
+    public static func observe(
+        _ drawable: any MTLDrawable, on commandBuffer: any MTLCommandBuffer,
+        perform: @escaping @Sendable () -> Void
+    ) {
+        #if targetEnvironment(simulator)
+        // The simulator SDK has no drawable presentation callback. Don't signal a failed frame.
+        commandBuffer.addCompletedHandler { buffer in
+            if buffer.status == .completed { perform() }
+        }
+        #else
+        drawable.addPresentedHandler { _ in perform() }
+        #endif
+    }
+}
+
 public enum RenderPath: String, Sendable, CaseIterable, Codable {
     /// Content placed behind the screen and drawn with the off-axis projection.
     case projectedPlane
@@ -68,7 +85,7 @@ public final class ParallaxRenderer: NSObject, ParallaxRendering, MTKViewDelegat
     public let device: MTLDevice
     private var nextPresentation: (@Sendable () -> Void)?
 
-    /// One-shot notification after a drawable containing video reaches the screen.
+    /// One-shot video frame notification, using the platform's FramePresentation semantics.
     public func onNextFramePresented(_ action: (@Sendable () -> Void)?) {
         lock.lock()
         nextPresentation = action
@@ -304,7 +321,7 @@ public final class ParallaxRenderer: NSObject, ParallaxRendering, MTKViewDelegat
         nextPresentation = nil
         lock.unlock()
         if let onPresented {
-            drawable.addPresentedHandler { _ in onPresented() }
+            FramePresentation.observe(drawable, on: commandBuffer, perform: onPresented)
         }
         commandBuffer.present(drawable)
         commandBuffer.commit()
