@@ -1,0 +1,9 @@
+# Build only from a reviewed, credential-free context with public tools matching x86sim v0.24.2 pins.
+# This intentionally contains no Apple SDK/runtime, provisioning profile or signing key.
+FROM localhost/noway-fr2-runner:swift-actool
+USER root
+COPY toolchain/ /opt/noway-toolchain/
+RUN chmod 0755 /opt/noway-toolchain/bin /opt/noway-toolchain/lib
+ENV PATH="/opt/noway-toolchain/bin:/opt/noway-toolchain/swift/usr/bin:/opt/noway-toolchain/sweetpad:/opt/noway-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+LABEL org.opencontainers.image.title="Noway FR2 OSS iOS qualification" org.opencontainers.image.version="x86sim-0.24.2-pins" org.opencontainers.image.description="Public Linux tooling only; no Apple SDK/runtime/credentials"
+USER ci

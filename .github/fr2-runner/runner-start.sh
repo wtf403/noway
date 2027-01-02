@@ -8,7 +8,8 @@ label=${2:-}
 [[ "$label" =~ ^fr2-noway-[0-9a-f]{32}$ ]] || { echo 'A fresh one-job FR2 Noway label is required.' >&2; exit 64; }
 case "$mode" in
   preflight) image=localhost/noway-fr2-runner:2.339.1 ;;
-  icons|release-qualification) image=localhost/noway-fr2-runner:swift-actool ;;
+  icons) image=localhost/noway-fr2-runner:swift-actool ;;
+  release-qualification) image=localhost/noway-fr2-runner:x86sim-0.24.2-oss ;;
   *) echo 'Use preflight, icons or release-qualification. FR2 cannot sign a device archive.' >&2; exit 64 ;;
 esac
 uid=$(id -u noway-ci-runner)

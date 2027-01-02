@@ -89,7 +89,25 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           case "$MODE" in
             preflight) python3 .github/scripts/fr2-ios.py preflight ;;
-            icons|release-qualification) python3 .github/scripts/fr2-ios.py icons ;;
+            icons) python3 .github/scripts/fr2-ios.py icons ;;
+            release-qualification)
+              # Check the isolated Linux OSS tools and compile a standalone Swift program;
+              # these are deliberately not SwiftUI/iOS SDK compilation or signing.
+              swift --version | grep -F 'Swift version 6.4.4'
+              LD_LIBRARY_PATH=/opt/noway-toolchain/swift/usr/lib/swift/linux:/opt/noway-toolchain/swift/usr/lib/swift/host:/opt/noway-toolchain/swift/usr/lib/swift/host/compiler \
+                /opt/noway-toolchain/frontend/usr/bin/swift-frontend --version | grep -F '6.4.4'
+              sweetpad --version | grep -Fx 'sweetpad 0.1.29'
+              xtool --version | grep -F '7a243e2f7'
+              rcodesign --version | grep -Fx 'apple-codesign 0.29.0'
+              ipsw version | grep -F 'Version: 3.1.743'
+              stage=$(mktemp -d "$RUNNER_TEMP/oss-swift.XXXXXX")
+              trap 'rm -rf -- "$stage"' EXIT
+              printf '%s\n' 'print((1...10).reduce(0) { total, value in total + value * value })' > "$stage/main.swift"
+              swiftc -O "$stage/main.swift" -o "$stage/qualify"
+              test "$("$stage/qualify")" = 385
+              printf '%s\n' 'Standalone native Linux Swift compile and execution passed; iOS SDK absent.'
+              python3 .github/scripts/fr2-ios.py icons
+              ;;
             *) exit 1 ;;
           esac
           printf 'Passed **%s** on **%s/%s**, commit %s. This is unsigned qualification, not an iOS build or release. See step log for measured checks.\n' \

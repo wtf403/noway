@@ -6,7 +6,8 @@ label=$2
 [[ "$label" =~ ^fr2-noway-[0-9a-f]{32}$ ]]
 case "$mode" in
   preflight) image=localhost/noway-fr2-runner:2.339.1; cpu=4; mem=8g ;;
-  icons|release-qualification) image=localhost/noway-fr2-runner:swift-actool; cpu=6; mem=16g ;;
+  icons) image=localhost/noway-fr2-runner:swift-actool; cpu=6; mem=16g ;;
+  release-qualification) image=localhost/noway-fr2-runner:x86sim-0.24.2-oss; cpu=6; mem=16g ;;
   *) exit 64 ;;
 esac
 registration_file=$3

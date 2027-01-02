@@ -17,7 +17,7 @@ The operator must review the SHA before dispatch. GitHub only exposes a new work
 
 * **preflight:** Standard Python 3 + Git on Linux x86_64. Verifies the checked-out SHA, shared app scheme, widget embedding, package and catalog configuration, plus 1024×1024 headers/hashes of both icon appearances. Reports CPU visibility/cgroup quota. No Xcode, x86Sim, Apple SDK or signing identity. No one should read a passing preflight as an app build.
 * **icons:** Runs the standalone open-source Linux `actool` from x86Sim, against Noway's actual icon catalog. Verifies the generated `Assets.car` signature, SHA-256, byte count and primary-icon entry in the emitted partial Info.plist. It compiles the assets, not the product. The asset catalog and its two PNGs are committed; the SDK and full Xcode are not required for this step.
-* **release-qualification:** The same Linux asset/source qualification as `icons`, labeled as an unsigned release input check. It is not a built or signed archive.
+* **release-qualification:** Qualifies the x86Sim 0.24.2-pinned Linux-only tools in its own immutable local runner image (Swift 6.4.4, patched frontend, Sweetpad 0.1.29, xtool `7a243e2f7`, rcodesign 0.29.0, ipsw 3.1.743). Compiles and executes a standalone Swift program, then compiles the real Noway icon catalog. The presence of signing utilities is a version check only: no Apple sign-in, device login, signing, iOS SDK compile, or upload. It is not a built or signed archive.
 * **simulator:** The hosted gate currently refuses this mode before creating a FR2 runner job. A future reviewed simulator image requires an owner-provisioned suitable Apple SDK, x86Sim and Swift Build, plus the authorized private resource listed below. No automatic provisioning. A separately approved workflow must keep the script’s `NOWAY_FR2_IOS_SDK_ALLOWED` gate fail-closed. In a disposable copy, build the tracked shared Xcode project with `XCODE_SCHEME=Parallax x86sim dev build DIR CODE_SIGNING_ALLOWED=NO`. This intentionally skips regeneration from the separate XcodeGen definition. Check the linked app **and** embedded widget for an arm64 iOS Simulator load command, both bundle IDs and a compiled asset catalog. No signing for real devices, upload, App Store gate, or launch is asserted. For a runtime check on a separately provisioned, owner-approved simulator, use the [upstream documented run/test path](https://github.com/x86sim/x86sim/blob/5d79cf732f07b06f44eb8f69ca46d499fe232e7c/docs/reference/BUILDING-APPS.md). Report sustained launch and verify the actual feature (including Metal where required); a returned PID alone is not acceptance.
 
 ## Verified results (January 2, 2027)
@@ -34,7 +34,7 @@ The Linux icon job used Swift **6.3.3**, the pinned standalone AssetKit `actool`
 
 An unsigned arm64 iOS Simulator build of `fd71cd8` also succeeded separately on a Mac using Xcode 26.6 / iOS Simulator SDK 26.5. Both the actual app and widget passed bundle and Mach-O platform checks. The patch preserves physical-device presentation callbacks; simulator builds use successful GPU command completion as a first-frame readiness approximation. No simulator launch, Metal rendering check, or **full iOS app build on FR2** is claimed. Apple SDK/runtime provisioning on FR2 remains unresolved.
 
-## Build the two runner images from source
+## Build the runner images from source
 
 The tested image recipes are under [`.github/fr2-runner`](../../.github/fr2-runner):
 
@@ -55,11 +55,39 @@ podman run --rm --network=none localhost/noway-fr2-runner:swift-actool swift --v
 
 The previous local image IDs were `cc9370ed432a9e815dd8015b1371ecf18e83f02d855aa200abb3256d0ae3413f` (baseline) and `552c31e7a35b564322f64d6bc8126cef0e7c7cc8e7fad851df0d1220c60407c2` (actool). They are references to the successful builds, not registry pull URLs or required byte-for-byte reproduction targets. The base image digests, runner archive hash, x86Sim commit and Swift dependency lock are pinned. Ubuntu apt packages follow the base distribution's repositories; reproducing an identical layer hash would additionally require immutable package snapshots. Rebuild and requalify after dependency updates; do not publish these images.
 
+### OSS release-qualification runner
+
+[Containerfile.oss](../../.github/fr2-runner/Containerfile.oss) layers the following verified public Linux binaries over the existing local icon worker:
+
+- The official Linux Swift 6.4.4 release and pinned patched Swift frontend, from [x86Sim v0.24.2 pins](https://github.com/x86sim/x86sim/blob/v0.24.2/tools/dev/pins.toml).
+- The public Sweetpad 0.1.29 release, pinned xtool fork at `7a243e2f7efceaa059b40f4e5eb4860e22d9215e` compiled with its locked SwiftPM dependencies, and its official libimobiledevice-family shared libraries (libimobiledevice 1.4.0, libplist 2.8.1, libtatsu 1.1.1, libimobiledevice-glue 1.3.3, libusbmuxd 2.1.1).
+- Pinned rcodesign 0.29.0 and ipsw 3.1.743 release archives checked against the upstream SHA-256 values.
+
+Provision these outside the active Apple session using an isolated, credential-free developer environment; build xtool and its open-source dependencies there. Assemble a minimal context containing only `Containerfile.oss` and the verified public bits in this layout:
+
+```
+toolchain/
+  swift/                # extracted official Linux Swift toolchain
+  frontend/             # verified x86Sim Swift frontend archive directory
+  sweetpad/             # verified upstream Sweetpad package
+  bin/                  # xtool.real, wrapper xtool, rcodesign, ipsw
+  lib/                  # public libimobiledevice-family shared libraries only
+```
+
+The xtool wrapper uses `LD_LIBRARY_PATH=/opt/noway-toolchain/swift/usr/lib/swift/linux:/opt/noway-toolchain/lib` for its process only and execs `/opt/noway-toolchain/bin/xtool.real`. Keep the old standalone actool and its runtime intact. As the rootless runner account, from this staged directory:
+
+```sh
+podman build --network=none --pull=never -t localhost/noway-fr2-runner:x86sim-0.24.2-oss -f Containerfile.oss .
+podman run --rm --network=none localhost/noway-fr2-runner:x86sim-0.24.2-oss swift --version
+```
+
+Never use a whole home directory, device profile, Apple session, token, simulator runtime, Apple SDK, signing key, provisioning profile or credential store as build context. The launcher selects this image for `release-qualification` only. Apple SDK and simulator readiness are separate and must not be inferred from these executable checks.
+
 ## Start a single isolated worker and dispatch
 
 FR2 provides the root-owned launcher `/usr/local/sbin/noway-fr2-runner-start`, installed from [runner-start.sh](../../.github/fr2-runner/runner-start.sh) (0750); its [runner-entry.sh](../../.github/fr2-runner/runner-entry.sh) is installed at `/usr/local/lib/noway-ci/runner-entry.sh` (0755). The root-owned [runner-guard.sh](../../.github/fr2-runner/runner-guard.sh) is installed at `/usr/local/lib/noway-ci/runner-guard.sh` (0750) and adds a temporary `nftables` output denial scoped only to the dedicated runner socket UID (host/local destinations, private/reserved IPv4, and IPv6). The container uses public DNS so the guard can deny local DNS. No global firewall policy is changed. The launcher refuses a stale prior guard. It accepts a registration token over stdin and the chosen mode and fresh random label as nonsecret arguments, verifies FR2 and no active job/container, and starts the chosen image through the dedicated **rootless** Podman account. It supports `preflight`, `icons` and `release-qualification` only. The runner drops all Linux capabilities, forbids gaining privileges and host loopback access, has CPU/memory/PID/runtime limits, and registers its name and only custom label to the same fresh `fr2-noway-<32 hex>` value (`--ephemeral --no-default-labels --disableupdate`). It exits/removes itself after its one job. No host paths or container control socket are mounted. Never reuse labels or invoke multiple launches concurrently.
 
-Do not replace this guard with a privileged runner. On a replacement host, recreate and audit the equivalent owner-protected launcher and rootless environment before accepting any jobs. The scoped guard supplements host-loopback denial; verify actual rootless-container egress to GitHub and denial of local/private/metadata paths before each qualification. This remains a public repository and not an unrestricted sandbox. No Apple runtime or private onboarding media belongs in these two images.
+Do not replace this guard with a privileged runner. On a replacement host, recreate and audit the equivalent owner-protected launcher and rootless environment before accepting any jobs. The scoped guard supplements host-loopback denial; verify actual rootless-container egress to GitHub and denial of local/private/metadata paths before each qualification. This remains a public repository and not an unrestricted sandbox. No Apple runtime or private onboarding media belongs in these images.
 
 From a trusted owner-authorized terminal with GitHub CLI access, after reviewing the source revision (the registration token is transient, piped directly to the host without printing, copying or persisting it in the repository):
 
