@@ -5,16 +5,21 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Preflight checks inputs; icons compiles Assets.car; simulator builds and verifies the app and widget.
+        description: Linux input checks, icon build, or unsigned release qualification; simulator needs a separately provisioned approved toolchain.
         required: true
         type: choice
         default: preflight
         options:
           - preflight
           - icons
+          - release-qualification
           - simulator
       reviewed_sha:
         description: Full reviewed commit SHA of main; the run must match exactly.
+        required: true
+        type: string
+      runner_label:
+        description: Unique one-job label (fr2-noway- followed by 32 random lower-case hex characters).
         required: true
         type: string
 
@@ -26,23 +31,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  qualify:
+  gate:
     if: >-
       github.repository == 'wtf403/noway' &&
-      github.actor == 'wtf403' &&
-      github.triggering_actor == 'wtf403' &&
-      github.ref == 'refs/heads/main' &&
-      inputs.reviewed_sha == github.sha
-    runs-on: fr2-x86sim
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'wtf403' && github.triggering_actor == 'wtf403' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate owner-reviewed SHA, label and build mode
+        shell: bash
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          RUNNER_LABEL: ${{ inputs.runner_label }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$RUNNER_LABEL" =~ ^fr2-noway-[0-9a-f]{32}$ ]]
+          case "$MODE" in
+            preflight|icons|release-qualification) ;;
+            simulator) echo 'No approved Apple SDK and Swift Build-qualified FR2 simulator image is provisioned. The launcher supports preflight/icons/unsigned release qualification only.' >&2; exit 1 ;;
+            *) exit 1 ;;
+          esac
+  qualify:
+    needs: gate
+    runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 90
     steps:
       - name: Confirm the runner and selected revision
         shell: bash
         env:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          RUNNER_LABEL: ${{ inputs.runner_label }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$RUNNER_LABEL" =~ ^fr2-noway-[0-9a-f]{32}$ ]]
+          [[ "$RUNNER_NAME" == "$RUNNER_LABEL" ]] || { echo "Refusing an unexpected runner" >&2; exit 1; }
           [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 && "$(uname -m)" == x86_64 ]]
           [[ "$(id -u)" != 0 ]] || { echo "Refusing to build on a privileged runner"; exit 1; }
       - name: Check out only the reviewed source
@@ -57,10 +84,13 @@ jobs:
         shell: bash
         env:
           MODE: ${{ inputs.mode }}
-          NOWAY_FR2_IOS_SDK_ALLOWED: ${{ vars.NOWAY_FR2_IOS_SDK_ALLOWED }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 .github/scripts/fr2-ios.py "$MODE"
-          printf 'Passed **%s** on **%s/%s**, commit %s. See step log for measured checks.\n' \
+          case "$MODE" in
+            preflight) python3 .github/scripts/fr2-ios.py preflight ;;
+            icons|release-qualification) python3 .github/scripts/fr2-ios.py icons ;;
+            *) exit 1 ;;
+          esac
+          printf 'Passed **%s** on **%s/%s**, commit %s. This is unsigned qualification, not an iOS build or release. See step log for measured checks.\n' \
             "$MODE" "$RUNNER_OS" "$RUNNER_ARCH" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

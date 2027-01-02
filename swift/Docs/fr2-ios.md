@@ -4,18 +4,21 @@ This manual workflow is separate from build distribution. It never signs, publis
 
 ## Dispatch
 
-Run **Noway iOS on FR2 (manual)** for a reviewed commit on main. Copy the full commit SHA into the required input. Dispatches from other refs, repos or accounts are skipped. Runs are serialized. A successfully skipped job is not a pass. After starting the matching idle ephemeral worker as described below, example:
+Run **Noway iOS on FR2 (manual)** in this original repository for a reviewed commit on main. Copy the full commit SHA into the required input. A hosted gate checks this SHA, owner, mode and a fresh random one-job runner label before the FR2 job can be queued. Dispatches from other refs, repos or accounts are skipped. Runs are serialized. A skipped job is not a pass. Dispatch first; only start the matching ephemeral runner once the gate succeeds and `qualify` is queued.
 
 ```sh
 sha=$(gh api repos/wtf403/noway/commits/main --jq .sha)
-gh workflow run fr2-ios.yml --repo wtf403/noway --ref main -f mode=preflight -f reviewed_sha="$sha"
+label="fr2-noway-$(openssl rand -hex 16)"
+gh workflow run fr2-ios.yml --repo wtf403/noway --ref main \
+  -f mode=preflight -f reviewed_sha="$sha" -f runner_label="$label"
 ```
 
 The operator must review the SHA before dispatch. GitHub only exposes a new workflow for manual dispatch once its definition is on the default branch.
 
 * **preflight:** Standard Python 3 + Git on Linux x86_64. Verifies the checked-out SHA, shared app scheme, widget embedding, package and catalog configuration, plus 1024×1024 headers/hashes of both icon appearances. Reports CPU visibility/cgroup quota. No Xcode, x86Sim, Apple SDK or signing identity. No one should read a passing preflight as an app build.
 * **icons:** Runs the standalone open-source Linux `actool` from x86Sim, against Noway's actual icon catalog. Verifies the generated `Assets.car` signature, SHA-256, byte count and primary-icon entry in the emitted partial Info.plist. It compiles the assets, not the product. The asset catalog and its two PNGs are committed; the SDK and full Xcode are not required for this step.
-* **simulator:** Requires an owner-provisioned suitable SDK, x86Sim and Swift Build, plus the authorized private resource listed below. No automatic provisioning. On a host on which the owner may use that Apple software, explicitly set the repository variable `NOWAY_FR2_IOS_SDK_ALLOWED=true`; otherwise leave it unset. In a disposable copy, build the tracked shared Xcode project with `XCODE_SCHEME=Parallax x86sim dev build DIR CODE_SIGNING_ALLOWED=NO`. This intentionally skips regeneration from the separate XcodeGen definition. Check the linked app **and** embedded widget for an arm64 iOS Simulator load command, both bundle IDs and a compiled asset catalog. No signing for real devices, upload, App Store gate, or launch is asserted. For a runtime check on a separately provisioned, owner-approved simulator, use the [upstream documented run/test path](https://github.com/x86sim/x86sim/blob/5d79cf732f07b06f44eb8f69ca46d499fe232e7c/docs/reference/BUILDING-APPS.md). Report sustained launch and verify the actual feature (including Metal where required); a returned PID alone is not acceptance.
+* **release-qualification:** The same Linux asset/source qualification as `icons`, labeled as an unsigned release input check. It is not a built or signed archive.
+* **simulator:** The hosted gate currently refuses this mode before creating a FR2 runner job. A future reviewed simulator image requires an owner-provisioned suitable Apple SDK, x86Sim and Swift Build, plus the authorized private resource listed below. No automatic provisioning. A separately approved workflow must keep the script’s `NOWAY_FR2_IOS_SDK_ALLOWED` gate fail-closed. In a disposable copy, build the tracked shared Xcode project with `XCODE_SCHEME=Parallax x86sim dev build DIR CODE_SIGNING_ALLOWED=NO`. This intentionally skips regeneration from the separate XcodeGen definition. Check the linked app **and** embedded widget for an arm64 iOS Simulator load command, both bundle IDs and a compiled asset catalog. No signing for real devices, upload, App Store gate, or launch is asserted. For a runtime check on a separately provisioned, owner-approved simulator, use the [upstream documented run/test path](https://github.com/x86sim/x86sim/blob/5d79cf732f07b06f44eb8f69ca46d499fe232e7c/docs/reference/BUILDING-APPS.md). Report sustained launch and verify the actual feature (including Metal where required); a returned PID alone is not acceptance.
 
 ## Verified results (January 2, 2027)
 
@@ -23,8 +26,9 @@ The operator must review the SHA before dispatch. GitHub only exposes a new work
 | --- | --- | --- |
 | FR2 Linux runner and source preflight | `f3a21308039896891754d03383d164ca8156b543` | [Run 53250637064](https://github.com/wtf403/noway/actions/runs/53250637064) succeeded |
 | FR2 Linux icon compilation | `fd71cd8a728bb373fe1db5b78146476d74d99adc` | [Run 53251285169](https://github.com/wtf403/noway/actions/runs/53251285169) succeeded |
+| FR2 Linux icon repeat qualification | `6ccf27e2c3663d52540b70341cd7e8b1ed7b5971` | [Run 53262640208](https://github.com/wtf403/noway/actions/runs/53262640208) succeeded |
 
-Both jobs used runner 2.339.1 and rootless disposable Podman containers, registered with one custom label for one job. FR2 reported 18 visible logical CPUs; the preflight container was capped at 4 vCPUs / 8 GiB, and the icon worker at 6 vCPUs / 16 GiB. GitHub completed both jobs successfully and the ephemeral registrations were removed.
+These jobs used runner 2.339.1 and rootless disposable Podman containers, registered with one custom label for one job. FR2 reported 18 visible logical CPUs; the preflight container was capped at 4 vCPUs / 8 GiB, and the icon worker at 6 vCPUs / 16 GiB. GitHub completed these jobs successfully and the ephemeral registrations were removed.
 
 The Linux icon job used Swift **6.3.3**, the pinned standalone AssetKit `actool`, and the two real Noway 1024-pixel icon PNGs. The compiled `Assets.car` measured **52,295 bytes**, SHA-256 `1201127b63d96cbaae45867b9a5d3b2af1d8e0a9533db21d624b89d1841033e7`. The output had the expected BOMStore signature and primary icon `AppIcon` in the generated plist. This is a genuine asset catalog produced on Linux, not a copied Mac output. The independently compiled Xcode 26.6 reference catalog is 52,504 bytes; byte-identical output is not assumed.
 
@@ -53,7 +57,7 @@ The previous local image IDs were `cc9370ed432a9e815dd8015b1371ecf18e83f02d855aa
 
 ## Start a single isolated worker and dispatch
 
-FR2 already provides the audited root-owned launcher `/usr/local/sbin/noway-fr2-runner-start`. It accepts a registration token over stdin, checks that the host is FR2 and no worker container is active, then starts the chosen image via the dedicated **rootless** Podman account. It supports `preflight` and `icons` only. The runner drops all Linux capabilities, forbids gaining privileges and host loopback access, has CPU/memory/PID/runtime limits, is registered with `--ephemeral --no-default-labels --labels fr2-x86sim --disableupdate`, and exits/removes itself after its one job. No host paths or container control socket are mounted. The same custom label is reused serially; never invoke multiple launches concurrently.
+FR2 provides the root-owned launcher `/usr/local/sbin/noway-fr2-runner-start`, installed from [runner-start.sh](../../.github/fr2-runner/runner-start.sh) (0750); its [runner-entry.sh](../../.github/fr2-runner/runner-entry.sh) is installed at `/usr/local/lib/noway-ci/runner-entry.sh` (0755). It accepts a registration token over stdin and the chosen mode and fresh random label as nonsecret arguments, verifies FR2 and no active job/container, and starts the chosen image through the dedicated **rootless** Podman account. It supports `preflight`, `icons` and `release-qualification` only. The runner drops all Linux capabilities, forbids gaining privileges and host loopback access, has CPU/memory/PID/runtime limits, and registers its name and only custom label to the same fresh `fr2-noway-<32 hex>` value (`--ephemeral --no-default-labels --disableupdate`). It exits/removes itself after its one job. No host paths or container control socket are mounted. Never reuse labels or invoke multiple launches concurrently.
 
 Do not replace this guard with a privileged runner. On a replacement host, recreate and audit the equivalent owner-protected launcher and rootless environment before accepting any jobs. Apply host egress/network isolation as well (including cloud metadata and private services); blocking host loopback alone is not a full network sandbox. No Apple runtime or private onboarding media belongs in these two images.
 
@@ -61,14 +65,15 @@ From a trusted owner-authorized terminal with GitHub CLI access, after reviewing
 
 ```sh
 set -euo pipefail
-mode=icons  # or preflight; choose before starting the worker
+mode=icons  # or preflight / release-qualification
 reviewed_sha=$(gh api repos/wtf403/noway/commits/main --jq .sha)
-# Review the exact SHA before continuing to the next commands.
-# Ensure no other job or runner using fr2-x86sim is active.
-gh api -X POST repos/wtf403/noway/actions/runners/registration-token --jq .token \
-  | ssh -T fr2 "sudo /usr/local/sbin/noway-fr2-runner-start $mode"
+label="fr2-noway-$(openssl rand -hex 16)"
+# Review the exact SHA, ensure no other FR2 job/registration is active.
 gh workflow run fr2-ios.yml --repo wtf403/noway --ref main \
-  -f mode="$mode" -f reviewed_sha="$reviewed_sha"
+  -f mode="$mode" -f reviewed_sha="$reviewed_sha" -f runner_label="$label"
+# Inspect this run. Only after gate succeeds and qualify is queued:
+gh api -X POST repos/wtf403/noway/actions/runners/registration-token --jq .token \
+  | ssh -T fr2 "sudo /usr/local/sbin/noway-fr2-runner-start $mode $label"
 ```
 
 Never use shell tracing (`set -x`) for registration, pass registration tokens as a remote launcher argument or include them in logs. The launcher owns the mode-specific image selection; an icons job requires the icons worker. Confirm GitHub shows completion of the exact reviewed SHA and the intended mode, including the `qualify` job rather than a skipped job:
@@ -78,14 +83,14 @@ gh run list --repo wtf403/noway --workflow fr2-ios.yml --event workflow_dispatch
 # Select the matching run shown above.
 gh run view RUN_ID --repo wtf403/noway --json conclusion,status,headSha,jobs
 gh run view RUN_ID --repo wtf403/noway --log
-gh api repos/wtf403/noway/actions/runners --jq '[.runners[] | select(.labels | any(.name == "fr2-x86sim")) | {name,status,busy}]'
+gh api repos/wtf403/noway/actions/runners --jq '[.runners[] | select(.name | startswith("fr2-noway-")) | {name,status,busy}]'
 ```
 
 The last check should show no remaining FR2 runner after the ephemeral job. Investigate a timed-out/stranded worker and its registration before starting another job; do not silently replace it or use a stale registration token.
 
 ## Isolation and full-app inputs
 
-This is a public repository. Actor and branch checks are guards on this workflow, **not** a security boundary for a machine. Use an ephemeral isolated runner (never a shared production shell), non-root, with no SSH agent, host filesystem mounts, SSH keys, Docker socket, recovery data, Drive authorization or cloud metadata access. Register the ephemeral runner with `--no-default-labels --labels fr2-x86sim`; this job routes using only that exact label and then verifies Linux x86_64. This keeps generic Linux jobs from selecting this runner. Keep runner registration scoped and access restricted. Do not run this job from PRs or use long-lived signing/production secrets.
+This is a public repository. Actor and branch checks are guards on this workflow, **not** a security boundary for a machine. Use an ephemeral isolated runner (never a shared production shell), non-root, with no SSH agent, host filesystem mounts, SSH keys, Docker socket, recovery data, Drive authorization or cloud metadata access. Register the ephemeral runner with no default labels and the unique owner-issued label matching this run; the job also verifies its runner name, Linux x86_64 and non-root identity. This keeps generic Linux jobs from selecting this runner. Keep runner registration scoped and access restricted. Do not run this job from PRs or use long-lived signing/production secrets.
 
 The XcodeGen definition and committed Xcode project reference `App/Onboarding`; its 286,362,719-byte video is intentionally gitignored. For an authorized simulator build only, provision the **existing** copy read-only at `/opt/noway-inputs/deovr-ikuce5-first-60s.mp4` inside the isolated job, matching the [documented SHA-256](onboarding-scene-source.md). Do not publish, re-download or substitute a dummy file. The build stages it privately in a temporary directory, removed after the job. Without that input or a ready SDK, the simulator job fails instead of producing an incomplete app. Keep those inputs unavailable to other jobs.
 
