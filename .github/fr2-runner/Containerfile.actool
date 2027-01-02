@@ -1,0 +1,11 @@
+FROM localhost/noway-fr2-runner:2.339.1 AS runner
+FROM docker.io/library/swift@sha256:bceddd2bdca3bbe8380556b0243c8eaa472d8a77861de97bd3d24263f881513b
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates curl git jq unzip zip python3 libicu74 libkrb5-3 libssl3t64 liblttng-ust1 libunwind8 zlib1g libgcc-s1 libstdc++6 librsvg2-dev libpng-dev pkg-config && rm -rf /var/lib/apt/lists/*
+RUN useradd -m -s /bin/bash ci && install -d -o ci -g ci /home/ci/runner /opt/noway-tools /home/ci/src
+COPY --from=runner --chown=ci:ci /home/ci/runner/ /home/ci/runner/
+USER ci
+WORKDIR /home/ci/src
+RUN git init x86sim && cd x86sim && git remote add origin https://github.com/x86sim/x86sim.git && git fetch --depth 1 origin 5d79cf732f07b06f44eb8f69ca46d499fe232e7c && git checkout --detach FETCH_HEAD && test "$(git rev-parse HEAD)" = 5d79cf732f07b06f44eb8f69ca46d499fe232e7c && swift build --package-path tools/dev/actool --force-resolved-versions -j 2 -c release --product actool && install -m 0755 "$(swift build --package-path tools/dev/actool -c release --show-bin-path)/actool" /opt/noway-tools/actool
+WORKDIR /home/ci/runner
+ENV HOME=/home/ci PATH=/opt/noway-tools:$PATH
