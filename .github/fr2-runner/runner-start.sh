@@ -20,8 +20,16 @@ flock -n 9 || { echo 'A Noway runner launch is already in progress.' >&2; exit 1
 "${runner[@]}" podman image exists "$image"
 test -z "$("${runner[@]}" podman ps --filter label=noway-ci-ephemeral=true --format '{{.Names}}')"
 if "${runner[@]}" systemctl --user list-units --state=active,activating --no-legend --plain 'noway-ci-job-*.service' | grep -q '^noway-ci-job-'; then echo 'A Noway runner job is active.' >&2; exit 1; fi
+guard_started=0
+reg=''
+cleanup() {
+  [[ -z "$reg" ]] || rm -f -- "$reg"
+  if [[ "$guard_started" == 1 ]]; then /usr/local/lib/noway-ci/runner-guard.sh stop || true; fi
+}
+trap cleanup EXIT
+/usr/local/lib/noway-ci/runner-guard.sh start
+guard_started=1
 reg=$(mktemp /var/lib/noway-ci-runner/session/registration.XXXXXXXX)
-trap 'rm -f -- "$reg"' EXIT
 cat > "$reg"
 test -s "$reg"
 chown noway-ci-runner:noway-ci-runner "$reg"

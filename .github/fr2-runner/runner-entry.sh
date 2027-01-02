@@ -13,4 +13,4 @@ registration_file=$3
 test -f "$registration_file" && test ! -L "$registration_file"
 exec 3<"$registration_file"
 rm -f -- "$registration_file"
-exec podman run --rm --name "$label" --label noway-ci-ephemeral=true --cap-drop=ALL --security-opt=no-new-privileges --network=slirp4netns:allow_host_loopback=false --cpus="$cpu" --memory="$mem" --pids-limit=2048 -i "$image" bash -c 'read -r registration; label=$1; ./config.sh --unattended --url https://github.com/wtf403/noway --token "$registration" --name "$label" --ephemeral --no-default-labels --labels "$label" --work _work --disableupdate; unset registration; exec ./run.sh' _ "$label" <&3
+exec podman run --rm --name "$label" --label noway-ci-ephemeral=true --cap-drop=ALL --security-opt=no-new-privileges --network=slirp4netns:allow_host_loopback=false --dns=1.1.1.1 --cpus="$cpu" --memory="$mem" --pids-limit=2048 -i "$image" bash -c 'read -r registration; label=$1; ./config.sh --unattended --url https://github.com/wtf403/noway --token "$registration" --name "$label" --ephemeral --no-default-labels --labels "$label" --work _work --disableupdate; unset registration; exec ./run.sh' _ "$label" <&3
